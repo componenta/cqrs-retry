@@ -6,7 +6,7 @@ Synchronous command retries with bounded attempts, backoff, and optional native 
 
 ## Requirements and registration
 
-The v4 line requires PHP **8.5.13+**, Componenta CQRS **5**, and Componenta Config **4**.
+The v4 line requires PHP **8.5.13+** on a 64-bit platform, Componenta Backoff **1**, CQRS **5**, and Config **4**.
 
 ```bash
 composer require componenta/cqrs-retry
@@ -109,6 +109,8 @@ The exception message identifies the failed attempt and boolean decision contrac
 | `when` | `null` | Optional replacement classifier. |
 
 The middleware's `jitter` option defaults to `true` and adds up to ±25%, bounded by the delay cap. Zero delay skips waiting and random sampling. The constructor has optional `sleep(int $milliseconds): void` and `randomInt(int $min, int $max): int` closures; defaults use `usleep()` and `random_int()`. The registered factory uses the defaults.
+
+Each retry scales the previous unjittered delay, rounds it down and applies the cap. The default jitter draws from the full symmetric range before applying the cap. A custom random source receives inclusive signed bounds.
 
 Every attempt receives the original operation. Its immutability is shallow: command mutations, external I/O, and transaction effects are not undone. The application condition must admit only work it can safely repeat; this feature adds no automatic idempotency key or redelivery persistence.
 

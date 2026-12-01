@@ -2,7 +2,7 @@
 
 ## Dependency target
 
-The feature targets the next v4 add-on line: PHP `^8.5.13`, CQRS `^5.0`, and Config `^4.0`. CQRS5 uses DI6, Reflection3, and Identity1.1. The inspected current DI/CQRS/Identity sources needed small compatibility updates to admit Config4 and Reflection3. Those changes live on `fix/callback-dependency-baseline-2026-11-26` in the corresponding repositories.
+The feature targets the next v4 add-on line with 64-bit PHP `^8.5.13`, Backoff `^1.0`, CQRS `^5.0`, and Config `^4.0`. The pinned development variant of CQRS 5 uses DI 6, Reflection 3.0, and a Config 4-compatible Identity revision. The corresponding repositories carry those revisions on `fix/callback-dependency-baseline-2026-11-26`.
 
 The production manifest keeps semantic major requirements. Development and CI explicitly select the actual support branches in an ignored `.composer-integration.json`; each package declares its own truthful branch alias. No path repository overrides a package version, and no previous-major source is relabeled as the new major. Config4 and Reflection3 are installed from their released versions.
 
@@ -11,18 +11,22 @@ The production manifest keeps semantic major requirements. Development and CI ex
 Use PHP 8.5.13 or later and Composer 2. The following commands run from a clean checkout of this feature branch. The alternate manifest leaves the tracked `composer.json` unchanged. The commands pin the exact verified revisions on the matching dependency branch names so Composer uses their declared branch aliases.
 
 ```bash
+git clone --branch main --single-branch https://github.com/componenta/backoff.git .ci/backoff
 git clone --branch fix/callback-dependency-baseline-2026-11-26 --single-branch https://github.com/componenta/cqrs.git .ci/cqrs
 git clone --branch fix/callback-dependency-baseline-2026-11-26 --single-branch https://github.com/componenta/di.git .ci/di
 git clone --branch fix/callback-dependency-baseline-2026-11-26 --single-branch https://github.com/componenta/identity.git .ci/identity
+git -C .ci/backoff switch -C main 45a4a9804fcc399e95cdacc97d1800214fb4a573
 git -C .ci/cqrs switch -C fix/callback-dependency-baseline-2026-11-26 9d3da0fcb8a0d59d9639d2c5da2adb942dc7953f
 git -C .ci/di switch -C fix/callback-dependency-baseline-2026-11-26 e4f19ab9a9f6bd18da85fc52c8d478433a32baec
 git -C .ci/identity switch -C fix/callback-dependency-baseline-2026-11-26 3feb94e0d64956ecdf7b22abed4a8bd9f597abeb
 cp composer.json .composer-integration.json
 export COMPOSER=.composer-integration.json
+composer config --json repositories.componenta-backoff '{"type":"path","url":".ci/backoff"}'
 composer config --json repositories.componenta-cqrs '{"type":"path","url":".ci/cqrs"}'
 composer config --json repositories.componenta-di '{"type":"path","url":".ci/di"}'
 composer config --json repositories.componenta-identity '{"type":"path","url":".ci/identity"}'
 composer require --no-update \
+  componenta/backoff:dev-main \
   componenta/cqrs:dev-fix/callback-dependency-baseline-2026-11-26 \
   componenta/di:dev-fix/callback-dependency-baseline-2026-11-26 \
   componenta/identity:dev-fix/callback-dependency-baseline-2026-11-26
@@ -33,7 +37,7 @@ composer analyse
 
 Pull requests and ordinary main pushes follow this development recipe. The PHP matrix covers 8.5.13 and the current 8.5 patch.
 
-A main push whose commit message starts with `Release v` verifies the tracked `composer.json` using normal stable dependency resolution. The release path skips all development-source checkouts and manifest generation, and the publish job depends on this stable verification. Until stable releases satisfying the declared CQRS5/DI6/Config4 graph exist, release verification must fail; successful development-branch integration does not make a stable release publishable.
+A main push whose commit message starts with `Release v` verifies the tracked `composer.json` using stable dependency resolution. The verification job uses the published Backoff 1 and CQRS 5 release graph, and publishing depends on that job.
 
 ## Verification record
 

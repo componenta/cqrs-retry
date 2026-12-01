@@ -5,6 +5,8 @@
     "license": "MIT",
     "require": {
         "php": "^8.5.13",
+        "php-64bit": "*",
+        "componenta/backoff": "^1.0",
         "componenta/config": "^4.0",
         "componenta/cqrs": "^5.0",
         "psr/container": "^2.0"
