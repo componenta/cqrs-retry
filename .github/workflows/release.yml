@@ -20,6 +20,13 @@ jobs:
         php: ['8.5.13', '8.5']
     steps:
       - uses: actions/checkout@v7
+      - name: Checkout Backoff source
+        if: ${{ env.COMPOSER == '.composer-integration.json' }}
+        uses: actions/checkout@v7
+        with:
+          repository: componenta/backoff
+          ref: 45a4a9804fcc399e95cdacc97d1800214fb4a573
+          path: .ci/backoff
       - name: Checkout current CQRS 5 compatibility source
         if: ${{ env.COMPOSER == '.composer-integration.json' }}
         uses: actions/checkout@v7
@@ -53,14 +60,17 @@ jobs:
         if: ${{ env.COMPOSER == '.composer-integration.json' }}
         shell: bash
         run: |
+          git -C .ci/backoff switch -C main
           for dependency in cqrs di identity; do
             git -C ".ci/$dependency" switch -C fix/callback-dependency-baseline-2026-11-26
           done
           cp composer.json "$COMPOSER"
+          composer config --json repositories.componenta-backoff '{"type":"path","url":".ci/backoff"}'
           composer config --json repositories.componenta-cqrs '{"type":"path","url":".ci/cqrs"}'
           composer config --json repositories.componenta-di '{"type":"path","url":".ci/di"}'
           composer config --json repositories.componenta-identity '{"type":"path","url":".ci/identity"}'
           composer require --no-update \
+            componenta/backoff:dev-main \
             componenta/cqrs:dev-fix/callback-dependency-baseline-2026-11-26 \
             componenta/di:dev-fix/callback-dependency-baseline-2026-11-26 \
             componenta/identity:dev-fix/callback-dependency-baseline-2026-11-26

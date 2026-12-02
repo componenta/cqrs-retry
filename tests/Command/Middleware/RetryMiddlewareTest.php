@@ -98,11 +98,30 @@ it('applies capped backoff between real attempts and stops waiting after success
 })->with([
     'growing backoff' => [5, 2.0, 12, [5, 10, 12]],
     'rounding boundary' => [9, 1.2, 10, [9, 10, 10]],
+    'round each wait separately' => [5, 1.5, 100, [5, 7, 10]],
+    'round a large wait with native float precision' => [
+        3_002_399_751_580_331,
+        3.0,
+        9_223_372_036_854_775,
+        [3_002_399_751_580_331, 9_007_199_254_740_992, 9_223_372_036_854_775],
+    ],
+    'round a large fixed wait with native float precision' => [
+        9_007_199_254_740_995,
+        1.0,
+        9_223_372_036_854_775,
+        [9_007_199_254_740_995, 9_007_199_254_740_996, 9_007_199_254_740_996],
+    ],
     'huge finite multiplier' => [1, PHP_FLOAT_MAX, 10, [1, 10, 10]],
     'zero delay' => [0, 2.0, 10, []],
 ]);
 
-it('bounds the actual retry wait at both jitter endpoints', function (bool $upper, int $expectedWait): void {
+it('bounds the actual retry wait at the configured jitter endpoints', function (
+    bool $upper,
+    int $expectedWait,
+    int $base = 100,
+    int $cap = 100,
+    array $expectedRange = [-25, 25],
+): void {
     $waits = [];
     $ranges = [];
     $handler = new class () implements OperationHandlerInterface {
@@ -116,7 +135,7 @@ it('bounds the actual retry wait at both jitter endpoints', function (bool $uppe
         }
     };
     $middleware = new RetryMiddleware(
-        retryTestMetadata(new Retry(attempts: 2, delayMs: 100, maxDelayMs: 100)),
+        retryTestMetadata(new Retry(attempts: 2, delayMs: $base, maxDelayMs: $cap)),
         sleep: static function (int $milliseconds) use (&$waits): void {
             $waits[] = $milliseconds;
         },
@@ -130,10 +149,18 @@ it('bounds the actual retry wait at both jitter endpoints', function (bool $uppe
     expect($middleware->execute($operation, $handler))->toBe($operation)
         ->and($handler->attempts)->toBe(2)
         ->and($waits)->toBe([$expectedWait])
-        ->and($ranges)->toBe([[-25, 25]]);
+        ->and($ranges)->toBe([$expectedRange]);
 })->with([
     'upper endpoint capped' => [true, 100],
     'lower endpoint' => [false, 75],
+    'positive singleton range' => [true, 3, 3, 3, [0, 0]],
+    'large float jitter boundary' => [
+        false,
+        6_755_399_441_055_746,
+        9_007_199_254_740_995,
+        9_223_372_036_854_775,
+        [-2_251_799_813_685_249, 2_251_799_813_685_249],
+    ],
 ]);
 
 it('propagates the exhausted failure without waiting again', function (): void {
@@ -257,7 +284,7 @@ it('retries an explicitly configured throwable using the original operation each
 });
 
 
-it('converts the configured default retry wait from milliseconds into microseconds', function (): void {
+it('converts the configured default retry wait from milliseconds into microseconds', function (bool $jitter, int $delayMs, int $expectedMicroseconds): void {
     $handler = new class implements OperationHandlerInterface {
         public int $attempts = 0;
         public function handle(OperationInterface $operation): OperationInterface
@@ -273,16 +300,19 @@ it('converts the configured default retry wait from milliseconds into microsecon
     RetrySleepProbe::$waits = [];
     try {
         $result = (new RetryMiddleware(
-            retryTestMetadata(new Retry(attempts: 2, delayMs: 7)),
-            jitter: false,
+            retryTestMetadata(new Retry(attempts: 2, delayMs: $delayMs)),
+            jitter: $jitter,
         ))->execute($operation, $handler);
         expect($result)->toBe($operation)
             ->and($handler->attempts)->toBe(2)
-            ->and(RetrySleepProbe::$waits)->toBe([7000]);
+            ->and(RetrySleepProbe::$waits)->toBe([$expectedMicroseconds]);
     } finally {
         RetrySleepProbe::$waits = null;
     }
-});
+})->with([
+    'no jitter' => [false, 7, 7000],
+    'singleton native jitter range' => [true, 3, 3000],
+]);
 
 it('does not wait or call the jitter source for a retry with a zero delay', function (): void {
     $handler = new class implements OperationHandlerInterface {

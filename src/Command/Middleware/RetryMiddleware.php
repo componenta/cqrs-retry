@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Componenta\CQRS\Command\Middleware;
 
 use Closure;
+use Componenta\Backoff\ExponentialBackoff;
+use Componenta\Backoff\SymmetricJitter;
 use Componenta\CQRS\Command\Exception\RetryableExceptionInterface;
 use Componenta\CQRS\Command\Exception\RetryConditionException;
 use Componenta\CQRS\Command\Metadata\CommandMetadataProviderInterface;
@@ -27,12 +29,15 @@ use TypeError;
  */
 final readonly class RetryMiddleware implements MiddlewareInterface
 {
+    private const int MAX_EXACT_FLOAT_INTEGER = 9_007_199_254_740_992;
+
     /** @var list<class-string<Throwable>> */
     private array $retryableExceptions;
     /** @var Closure(int): void */
     private Closure $sleep;
     /** @var Closure(int, int): int */
     private Closure $randomInt;
+    private ?SymmetricJitter $nativeJitter;
 
     /**
      * @param array<array-key, mixed> $retryableExceptions
@@ -74,6 +79,9 @@ final readonly class RetryMiddleware implements MiddlewareInterface
             usleep($milliseconds * 1000);
         };
         $this->randomInt = $randomInt ?? random_int(...);
+        $this->nativeJitter = $jitter && $randomInt === null
+            ? new SymmetricJitter(randomInt: $this->randomInt)
+            : null;
     }
 
     public function execute(OperationInterface $operation, OperationHandlerInterface $handler): OperationInterface
@@ -94,6 +102,7 @@ final readonly class RetryMiddleware implements MiddlewareInterface
     ): OperationInterface {
         $attempt = 0;
         $delayMs = $retry->delayMs;
+        $backoff = null;
 
         while (true) {
             ++$attempt;
@@ -105,8 +114,18 @@ final readonly class RetryMiddleware implements MiddlewareInterface
                     throw $e;
                 }
 
+                // Scale only when a later failure actually needs another wait.
+                if ($attempt > 1 && $delayMs > 0 && $delayMs < $retry->maxDelayMs) {
+                    // Above 2^53 the original float step can round an integral product.
+                    if ($retry->maxDelayMs > self::MAX_EXACT_FLOAT_INTEGER) {
+                        $delayMs = self::nextFloatDelay($delayMs, $retry);
+                    } elseif ($retry->multiplier !== 1.0) {
+                        $backoff ??= new ExponentialBackoff($retry->delayMs, $retry->maxDelayMs, $retry->multiplier);
+                        $delayMs = $backoff->nextDelay($delayMs);
+                    }
+                }
+
                 $this->sleep($this->applyJitter($delayMs, $retry->maxDelayMs));
-                $delayMs = self::nextDelay($delayMs, $retry);
             }
         }
     }
@@ -157,18 +176,19 @@ final readonly class RetryMiddleware implements MiddlewareInterface
             return min($maxDelayMs, max(0, $delayMs));
         }
 
+        if ($this->nativeJitter !== null && $delayMs <= self::MAX_EXACT_FLOAT_INTEGER) {
+            return $this->nativeJitter->apply($delayMs, $maxDelayMs);
+        }
+
+        // A custom source observes the existing bounds, result handling and exception behavior.
         $jitterRange = (int) ($delayMs * 0.25);
         $jittered = max(0, $delayMs + ($this->randomInt)(-$jitterRange, $jitterRange));
 
         return min($maxDelayMs, $jittered);
     }
 
-    private static function nextDelay(int $delayMs, Retry $retry): int
+    private static function nextFloatDelay(int $delayMs, Retry $retry): int
     {
-        if ($delayMs <= 0 || $delayMs >= $retry->maxDelayMs) {
-            return min($retry->maxDelayMs, max(0, $delayMs));
-        }
-
         $scaled = $delayMs * $retry->multiplier;
 
         if (!is_finite($scaled) || $scaled >= $retry->maxDelayMs) {
