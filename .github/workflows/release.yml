@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - release/stable-cqrs-lock-retry-2026-12-09
   pull_request:
 
 permissions:
@@ -12,42 +13,13 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    env:
-      COMPOSER: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release v') && 'composer.json' || '.composer-integration.json' }}
     strategy:
       fail-fast: false
       matrix:
         php: ['8.5.13', '8.5']
+        dependencies: ['minimum Backoff', 'latest stable']
     steps:
       - uses: actions/checkout@v7
-      - name: Checkout Backoff source
-        if: ${{ env.COMPOSER == '.composer-integration.json' }}
-        uses: actions/checkout@v7
-        with:
-          repository: componenta/backoff
-          ref: 45a4a9804fcc399e95cdacc97d1800214fb4a573
-          path: .ci/backoff
-      - name: Checkout current CQRS 5 compatibility source
-        if: ${{ env.COMPOSER == '.composer-integration.json' }}
-        uses: actions/checkout@v7
-        with:
-          repository: componenta/cqrs
-          ref: 9d3da0fcb8a0d59d9639d2c5da2adb942dc7953f
-          path: .ci/cqrs
-      - name: Checkout current DI 6 compatibility source
-        if: ${{ env.COMPOSER == '.composer-integration.json' }}
-        uses: actions/checkout@v7
-        with:
-          repository: componenta/di
-          ref: e4f19ab9a9f6bd18da85fc52c8d478433a32baec
-          path: .ci/di
-      - name: Checkout current Identity compatibility source
-        if: ${{ env.COMPOSER == '.composer-integration.json' }}
-        uses: actions/checkout@v7
-        with:
-          repository: componenta/identity
-          ref: 3feb94e0d64956ecdf7b22abed4a8bd9f597abeb
-          path: .ci/identity
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -55,31 +27,39 @@ jobs:
           tools: composer:v2
       - name: Configure Composer authentication
         run: composer config --global github-oauth.github.com "${{ github.token }}"
-      - run: COMPOSER=composer.json composer validate --strict
-      - name: Prepare current dependency graph
-        if: ${{ env.COMPOSER == '.composer-integration.json' }}
+      - run: composer validate --strict
+      - name: Install latest stable dependencies
+        if: matrix.dependencies == 'latest stable'
+        run: composer update --no-interaction --prefer-dist --no-progress
+      - name: Install stable dependencies with Backoff 1.0.0
+        if: matrix.dependencies == 'minimum Backoff'
+        run: composer update --with componenta/backoff:1.0.0 --no-interaction --prefer-dist --no-progress
+      - name: Verify the stable dependency lock
         shell: bash
         run: |
-          git -C .ci/backoff switch -C main
-          for dependency in cqrs di identity; do
-            git -C ".ci/$dependency" switch -C fix/callback-dependency-baseline-2026-11-26
-          done
-          cp composer.json "$COMPOSER"
-          composer config --json repositories.componenta-backoff '{"type":"path","url":".ci/backoff"}'
-          composer config --json repositories.componenta-cqrs '{"type":"path","url":".ci/cqrs"}'
-          composer config --json repositories.componenta-di '{"type":"path","url":".ci/di"}'
-          composer config --json repositories.componenta-identity '{"type":"path","url":".ci/identity"}'
-          composer require --no-update \
-            componenta/backoff:dev-main \
-            componenta/cqrs:dev-fix/callback-dependency-baseline-2026-11-26 \
-            componenta/di:dev-fix/callback-dependency-baseline-2026-11-26 \
-            componenta/identity:dev-fix/callback-dependency-baseline-2026-11-26
-      - run: composer update --with-all-dependencies --no-interaction --prefer-dist --no-progress
+          php -r '
+              $lock = json_decode(file_get_contents("composer.lock"), true, flags: JSON_THROW_ON_ERROR);
+              if (($lock["minimum-stability"] ?? null) !== "stable" || !empty($lock["stability-flags"]) || !empty($lock["aliases"])) {
+                  throw new RuntimeException("Expected a stable, unaliased dependency lock.");
+              }
+              foreach (array_merge($lock["packages"], $lock["packages-dev"]) as $package) {
+                  if (str_starts_with($package["name"], "componenta/")) {
+                      $dist = $package["dist"] ?? [];
+                      if (($dist["type"] ?? null) !== "zip" || !str_starts_with($dist["url"] ?? "", "https://api.github.com/repos/componenta/")
+                          || preg_match("/^v?[0-9]+(?:[.][0-9]+){1,3}$/D", $package["version"]) !== 1) {
+                          throw new RuntimeException("Expected a stable GitHub ZIP for " . $package["name"]);
+                      }
+                      echo $package["name"], " ", $package["version"], " ", $dist["reference"], PHP_EOL;
+                  }
+              }
+          '
+      - run: composer check-platform-reqs
+      - run: composer audit --locked
       - run: composer test
       - run: composer analyse
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release v')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
