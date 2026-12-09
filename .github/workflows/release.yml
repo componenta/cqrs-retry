@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - release/stable-cqrs-lock-retry-2026-12-09
   pull_request:
 
 permissions:
