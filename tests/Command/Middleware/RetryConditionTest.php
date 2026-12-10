@@ -5,6 +5,13 @@ declare(strict_types=1);
 namespace Componenta\CQRS\Tests\RetryConditions;
 
 use Closure;
+use Componenta\Backoff\FixedBackoff;
+use Componenta\Backoff\ExponentialBackoff;
+use Componenta\Backoff\JitteredBackoff;
+use Componenta\Backoff\SymmetricJitter;
+use Componenta\CQRS\Tests\Fixture\CallbackSleeper;
+use Componenta\Retry\RetryExecutor;
+use Componenta\Retry\RetryOnException;
 use Componenta\CQRS\Command\Exception\RetryableExceptionInterface;
 use Componenta\CQRS\Command\Exception\RetryConditionException;
 use Componenta\CQRS\Command\Metadata\CommandMetadataProviderInterface;
@@ -21,7 +28,7 @@ use stdClass;
 use Throwable;
 use TypeError;
 
-#[Retry(attempts: 2, delayMs: 0, when: static function (Throwable $failure, OperationInterface $operation, int $failedAttempt): bool {
+#[Retry(maxAttempts: 2, backoff: new FixedBackoff(0), when: static function (Throwable $failure, OperationInterface $operation, int $failedAttempt): bool {
     $command = $operation->command;
     $command->decisions[] = [$failure, $operation, $failedAttempt];
 
@@ -46,7 +53,7 @@ trait ScopedCondition
     }
 }
 
-#[Retry(attempts: 2, delayMs: 0, when: self::CONDITION)]
+#[Retry(maxAttempts: 2, backoff: new FixedBackoff(0), when: self::CONDITION)]
 final class FirstScopedCommand
 {
     use ScopedCondition;
@@ -54,7 +61,7 @@ final class FirstScopedCommand
     public array $decisions = [];
 }
 
-#[Retry(attempts: 2, delayMs: 0, when: self::CONDITION)]
+#[Retry(maxAttempts: 2, backoff: new FixedBackoff(0), when: self::CONDITION)]
 final class SecondScopedCommand
 {
     use ScopedCondition;
@@ -109,12 +116,11 @@ it('lets the condition admit unlisted failures and sees each exact failure and o
 
         return true;
     };
-    $attribute = new Retry(attempts: 3, delayMs: 10, multiplier: 2.0, maxDelayMs: 15, when: $when);
+    $attribute = new Retry(maxAttempts: 3, backoff: new ExponentialBackoff(10, 15, 2.0), when: $when);
     expect($attribute->when)->toBe($when)->and($events)->toBe([]);
     $middleware = new RetryMiddleware(
         metadata($attribute),
-        jitter: false,
-        sleep: static function (int $delay) use (&$events): void { $events[] = ['sleep', $delay]; },
+        executor: new RetryExecutor(new CallbackSleeper(static function (int $delay) use (&$events): void { $events[] = ['sleep', $delay]; })),
     );
 
     expect($middleware->execute($operation, $next))->toBe($success)
@@ -132,9 +138,8 @@ it('lets false veto marker and configured failures without scheduling another at
     $next = handler(static function () use (&$calls, $failure): never { ++$calls; throw $failure; });
     $middleware = new RetryMiddleware(
         metadata(new Retry(when: static function () use (&$decisions): bool { ++$decisions; return false; })),
-        retryableExceptions: [RuntimeException::class],
-        sleep: static function (): never { throw new RuntimeException('Unexpected sleep'); },
-        randomInt: static function (): never { throw new RuntimeException('Unexpected jitter'); },
+        condition: new RetryOnException(RetryableExceptionInterface::class, RuntimeException::class),
+        executor: new RetryExecutor(new CallbackSleeper(static function (): never { throw new RuntimeException('Unexpected sleep'); })),
     );
 
     try {
@@ -152,8 +157,8 @@ it('does not classify a successful attempt or a failure at the total attempt bou
     $decisions = [];
     $operation = Operation::create(new stdClass());
     $middleware = new RetryMiddleware(metadata(new Retry(
-        attempts: $limit,
-        delayMs: 0,
+        maxAttempts: $limit,
+        backoff: new FixedBackoff(0),
         when: static function (Throwable $input, OperationInterface $operation, int $attempt) use (&$decisions): bool {
             $decisions[] = $attempt;
 
@@ -197,9 +202,8 @@ it('preserves both failures when a condition throws after reassigning all argume
             $attempt = 999;
             throw $secondary;
         })),
-        retryableExceptions: [Throwable::class],
-        sleep: static function (): never { throw new RuntimeException('Unexpected sleep'); },
-        randomInt: static function (): never { throw new RuntimeException('Unexpected jitter'); },
+        condition: new RetryOnException(Throwable::class),
+        executor: new RetryExecutor(new CallbackSleeper(static function (): never { throw new RuntimeException('Unexpected sleep'); })),
     );
     $next = handler(static function () use ($primary, &$calls): never { ++$calls; throw $primary; });
 
@@ -221,8 +225,7 @@ it('rejects non-boolean condition results without a truthiness conversion or fal
     $calls = 0;
     $middleware = new RetryMiddleware(
         metadata(new Retry(when: static fn () => $value)),
-        sleep: static function (): never { throw new RuntimeException('Unexpected sleep'); },
-        randomInt: static function (): never { throw new RuntimeException('Unexpected jitter'); },
+        executor: new RetryExecutor(new CallbackSleeper(static function (): never { throw new RuntimeException('Unexpected sleep'); })),
     );
     try {
         $middleware->execute(Operation::create(new stdClass()), handler(static function () use ($primary, &$calls): never {
@@ -256,7 +259,7 @@ it('retries the original operation and keeps the attempt bound when a successful
     $primary = new RuntimeException();
     $calls = 0;
     $decisions = [];
-    $middleware = new RetryMiddleware(metadata(new Retry(attempts: 3, delayMs: 0, when:
+    $middleware = new RetryMiddleware(metadata(new Retry(maxAttempts: 3, backoff: new FixedBackoff(0), when:
         static function (&$failure, &$input, &$attempt) use (&$decisions): bool {
             $decisions[] = $attempt;
             $failure = null;
@@ -334,7 +337,7 @@ it('keeps failure decisions and attempt counts independent when a condition susp
     $failure = new RuntimeException();
     $decisions = [];
     $attempts = [];
-    $middleware = new RetryMiddleware(metadata(new Retry(attempts: 2, delayMs: 0, when:
+    $middleware = new RetryMiddleware(metadata(new Retry(maxAttempts: 2, backoff: new FixedBackoff(0), when:
         static function (Throwable $input, OperationInterface $operation, int $attempt) use ($first, $failure, &$decisions): bool {
             expect($input)->toBe($failure);
             $decisions[] = [$operation, $attempt];
@@ -364,14 +367,15 @@ it('does not reclassify scheduler failures as handler or condition failures', fu
     $schedulerFailure = new RuntimeException('scheduler failed');
     $calls = 0;
     $decisions = 0;
-    $middleware = new RetryMiddleware(
-        metadata(new Retry(when: static function () use (&$decisions): bool { ++$decisions; return true; })),
-        sleep: static fn (): never => throw $schedulerFailure,
-        randomInt: static function () use ($randomFails, $schedulerFailure): int {
+    $strategy = new JitteredBackoff(new FixedBackoff(100), new SymmetricJitter(randomInt:
+        static function () use ($randomFails, $schedulerFailure): int {
             if ($randomFails) { throw $schedulerFailure; }
-
             return 0;
         },
+    ), 100);
+    $middleware = new RetryMiddleware(
+        metadata(new Retry(backoff: $strategy, when: static function () use (&$decisions): bool { ++$decisions; return true; })),
+        executor: new RetryExecutor(new CallbackSleeper(static fn (): never => throw $schedulerFailure)),
     );
     try {
         $middleware->execute(Operation::create(new stdClass()), handler(static function () use (&$calls): never {

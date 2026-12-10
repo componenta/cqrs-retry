@@ -10,9 +10,13 @@ use Componenta\CQRS\Command\Operation;
 use Componenta\CQRS\Command\OperationInterface;
 use Componenta\CQRS\Command\OperationResult;
 use Componenta\CQRS\Retry\Attribute\Retry;
-use Componenta\CQRS\Command\Middleware\RetrySleepProbe;
-
-require_once dirname(__DIR__, 2) . '/Fixture/RetrySleepProbe.php';
+use Componenta\Backoff\FixedBackoff;
+use Componenta\Backoff\ExponentialBackoff;
+use Componenta\Backoff\JitteredBackoff;
+use Componenta\Backoff\SymmetricJitter;
+use Componenta\CQRS\Tests\Fixture\CallbackSleeper;
+use Componenta\Retry\RetryExecutor;
+use Componenta\Retry\RetryOnException;
 
 final class CqrsRetryableTestException extends RuntimeException implements RetryableExceptionInterface
 {
@@ -52,7 +56,7 @@ it('uses command metadata and retries retryable command failures', function () {
     };
 
     $operation = (new RetryMiddleware(
-        metadata: retryTestMetadata(new Retry(attempts: 2, delayMs: 0)),
+        metadata: retryTestMetadata(new Retry(maxAttempts: 2, backoff: new FixedBackoff(0))),
     ))->execute(
         Operation::create(new stdClass()),
         $handler,
@@ -80,14 +84,10 @@ it('applies capped backoff between real attempts and stops waiting after success
         }
     };
     $middleware = new RetryMiddleware(
-        retryTestMetadata(new Retry(attempts: 4, delayMs: $delayMs, multiplier: $multiplier, maxDelayMs: $maxDelayMs)),
-        jitter: false,
-        sleep: static function (int $milliseconds) use (&$waits): void {
+        retryTestMetadata(new Retry(maxAttempts: 4, backoff: new ExponentialBackoff($delayMs, $maxDelayMs, $multiplier))),
+        executor: new RetryExecutor(new CallbackSleeper(static function (int $milliseconds) use (&$waits): void {
             $waits[] = $milliseconds;
-        },
-        randomInt: static function (int $min, int $max): int {
-            throw new LogicException('Jitter is disabled.');
-        },
+        })),
     );
 
     $result = $middleware->execute(Operation::create(new stdClass()), $handler);
@@ -98,18 +98,18 @@ it('applies capped backoff between real attempts and stops waiting after success
 })->with([
     'growing backoff' => [5, 2.0, 12, [5, 10, 12]],
     'rounding boundary' => [9, 1.2, 10, [9, 10, 10]],
-    'round each wait separately' => [5, 1.5, 100, [5, 7, 10]],
-    'round a large wait with native float precision' => [
+    'ordinal rounding' => [5, 1.5, 100, [5, 7, 11]],
+    'exact large integer factor' => [
         3_002_399_751_580_331,
         3.0,
         9_223_372_036_854_775,
-        [3_002_399_751_580_331, 9_007_199_254_740_992, 9_223_372_036_854_775],
+        [3_002_399_751_580_331, 9_007_199_254_740_993, 9_223_372_036_854_775],
     ],
-    'round a large fixed wait with native float precision' => [
+    'exact large constant interval' => [
         9_007_199_254_740_995,
         1.0,
         9_223_372_036_854_775,
-        [9_007_199_254_740_995, 9_007_199_254_740_996, 9_007_199_254_740_996],
+        [9_007_199_254_740_995, 9_007_199_254_740_995, 9_007_199_254_740_995],
     ],
     'huge finite multiplier' => [1, PHP_FLOAT_MAX, 10, [1, 10, 10]],
     'zero delay' => [0, 2.0, 10, []],
@@ -135,14 +135,17 @@ it('bounds the actual retry wait at the configured jitter endpoints', function (
         }
     };
     $middleware = new RetryMiddleware(
-        retryTestMetadata(new Retry(attempts: 2, delayMs: $base, maxDelayMs: $cap)),
-        sleep: static function (int $milliseconds) use (&$waits): void {
+        retryTestMetadata(new Retry(maxAttempts: 2, backoff: new JitteredBackoff(
+            new FixedBackoff($base),
+            new SymmetricJitter(randomInt: static function (int $min, int $max) use ($upper, &$ranges): int {
+                $ranges[] = [$min, $max];
+                return $upper ? $max : $min;
+            }),
+            $cap,
+        ))),
+        executor: new RetryExecutor(new CallbackSleeper(static function (int $milliseconds) use (&$waits): void {
             $waits[] = $milliseconds;
-        },
-        randomInt: static function (int $min, int $max) use ($upper, &$ranges): int {
-            $ranges[] = [$min, $max];
-            return $upper ? $max : $min;
-        },
+        })),
     );
 
     $operation = Operation::create(new stdClass());
@@ -154,12 +157,12 @@ it('bounds the actual retry wait at the configured jitter endpoints', function (
     'upper endpoint capped' => [true, 100],
     'lower endpoint' => [false, 75],
     'positive singleton range' => [true, 3, 3, 3, [0, 0]],
-    'large float jitter boundary' => [
+    'exact large jitter boundary' => [
         false,
-        6_755_399_441_055_746,
+        6_755_399_441_055_747,
         9_007_199_254_740_995,
         9_223_372_036_854_775,
-        [-2_251_799_813_685_249, 2_251_799_813_685_249],
+        [-2_251_799_813_685_248, 2_251_799_813_685_248],
     ],
 ]);
 
@@ -178,40 +181,14 @@ it('propagates the exhausted failure without waiting again', function (): void {
         }
     };
     $middleware = new RetryMiddleware(
-        retryTestMetadata(new Retry(attempts: 2, delayMs: 7)),
-        jitter: false,
-        sleep: static function (int $milliseconds) use (&$waits): void {
+        retryTestMetadata(new Retry(maxAttempts: 2, backoff: new FixedBackoff(7))),
+        executor: new RetryExecutor(new CallbackSleeper(static function (int $milliseconds) use (&$waits): void {
             $waits[] = $milliseconds;
-        },
+        })),
     );
 
     expect(fn () => $middleware->execute(Operation::create(new stdClass()), $handler))->toThrow($failure);
     expect($handler->attempts)->toBe(2)->and($waits)->toBe([7]);
-});
-
-it('rejects non-finite retry multipliers', function (float $multiplier): void {
-    expect(fn () => new Retry(multiplier: $multiplier))
-        ->toThrow(InvalidArgumentException::class, 'finite');
-})->with([NAN, INF, -INF]);
-
-it('rejects invalid retryable exception declarations', function (array $exceptions): void {
-    expect(fn () => new RetryMiddleware(retryTestMetadata(), $exceptions))
-        ->toThrow(InvalidArgumentException::class, 'Throwable class or interface');
-})->with([
-    'non-throwable class' => [[stdClass::class]],
-    'empty class' => [['']],
-]);
-
-it('rejects associative retryable exception declarations', function (): void {
-    expect(fn () => new RetryMiddleware(
-        retryTestMetadata(),
-        ['exception' => RuntimeException::class],
-    ))->toThrow(InvalidArgumentException::class, 'must be a list');
-});
-
-it('rejects delays that cannot be converted safely to microseconds', function (): void {
-    expect(fn () => new Retry(maxDelayMs: PHP_INT_MAX))
-        ->toThrow(InvalidArgumentException::class, 'too large');
 });
 
 it('propagates the original failure without retrying when metadata or eligibility excludes retry', function (string $scenario): void {
@@ -231,14 +208,13 @@ it('propagates the original failure without retrying when metadata or eligibilit
     $waits = [];
     $metadata = match ($scenario) {
         'not marked' => retryTestMetadata(),
-        'single attempt' => retryTestMetadata(new Retry(attempts: 1)),
-        default => retryTestMetadata(new Retry(attempts: 3)),
+        'single attempt' => retryTestMetadata(new Retry(maxAttempts: 1)),
+        default => retryTestMetadata(new Retry(maxAttempts: 3)),
     };
     $middleware = new RetryMiddleware(
         $metadata,
-        retryableExceptions: $scenario === 'not configured' ? [InvalidArgumentException::class] : [],
-        jitter: false,
-        sleep: static function (int $delay) use (&$waits): void { $waits[] = $delay; },
+        condition: new RetryOnException(RetryableExceptionInterface::class, InvalidArgumentException::class),
+        executor: new RetryExecutor(new CallbackSleeper(static function (int $delay) use (&$waits): void { $waits[] = $delay; })),
     );
     try {
         $middleware->execute($operation, $handler);
@@ -266,10 +242,9 @@ it('retries an explicitly configured throwable using the original operation each
     };
     $waits = [];
     $middleware = new RetryMiddleware(
-        retryTestMetadata(new Retry(attempts: 2, delayMs: 5)),
-        [DomainException::class],
-        jitter: false,
-        sleep: static function (int $delay) use (&$waits): void { $waits[] = $delay; },
+        retryTestMetadata(new Retry(maxAttempts: 2, backoff: new FixedBackoff(5))),
+        condition: new RetryOnException(RetryableExceptionInterface::class, DomainException::class),
+        executor: new RetryExecutor(new CallbackSleeper(static function (int $delay) use (&$waits): void { $waits[] = $delay; })),
     );
     $result = $middleware->execute($operation, $handler);
 
@@ -283,36 +258,6 @@ it('retries an explicitly configured throwable using the original operation each
         ->and($result->attributes)->toBe($operation->attributes);
 });
 
-
-it('converts the configured default retry wait from milliseconds into microseconds', function (bool $jitter, int $delayMs, int $expectedMicroseconds): void {
-    $handler = new class implements OperationHandlerInterface {
-        public int $attempts = 0;
-        public function handle(OperationInterface $operation): OperationInterface
-        {
-            if (++$this->attempts === 1) {
-                throw new CqrsRetryableTestException();
-            }
-
-            return $operation;
-        }
-    };
-    $operation = Operation::create(new stdClass());
-    RetrySleepProbe::$waits = [];
-    try {
-        $result = (new RetryMiddleware(
-            retryTestMetadata(new Retry(attempts: 2, delayMs: $delayMs)),
-            jitter: $jitter,
-        ))->execute($operation, $handler);
-        expect($result)->toBe($operation)
-            ->and($handler->attempts)->toBe(2)
-            ->and(RetrySleepProbe::$waits)->toBe([$expectedMicroseconds]);
-    } finally {
-        RetrySleepProbe::$waits = null;
-    }
-})->with([
-    'no jitter' => [false, 7, 7000],
-    'singleton native jitter range' => [true, 3, 3000],
-]);
 
 it('does not wait or call the jitter source for a retry with a zero delay', function (): void {
     $handler = new class implements OperationHandlerInterface {
@@ -328,12 +273,12 @@ it('does not wait or call the jitter source for a retry with a zero delay', func
     $randomCalls = 0;
     $waits = [];
     $middleware = new RetryMiddleware(
-        retryTestMetadata(new Retry(attempts: 2, delayMs: 0, maxDelayMs: 0)),
-        sleep: static function (int $delay) use (&$waits): void { $waits[] = $delay; },
-        randomInt: static function (int $min, int $max) use (&$randomCalls): int {
-            ++$randomCalls;
-            return 0;
-        },
+        retryTestMetadata(new Retry(maxAttempts: 2, backoff: new JitteredBackoff(
+            new FixedBackoff(0),
+            new SymmetricJitter(randomInt: static function () use (&$randomCalls): int { ++$randomCalls; return 0; }),
+            0,
+        ))),
+        executor: new RetryExecutor(new CallbackSleeper(static function (int $delay) use (&$waits): void { $waits[] = $delay; })),
     );
     $operation = Operation::create(new stdClass());
     expect($middleware->execute($operation, $handler))->toBe($operation)

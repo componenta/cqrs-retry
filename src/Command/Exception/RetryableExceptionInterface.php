@@ -15,4 +15,4 @@ namespace Componenta\CQRS\Command\Exception;
  * final class DeadlockException extends RuntimeException implements RetryableExceptionInterface {}
  * ```
  */
-interface RetryableExceptionInterface {}
+interface RetryableExceptionInterface extends \Throwable {}

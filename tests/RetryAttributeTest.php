@@ -2,35 +2,29 @@
 
 declare(strict_types=1);
 
+use Componenta\Backoff\FixedBackoff;
+use Componenta\Backoff\BackoffInterface;
 use Componenta\CQRS\Retry\Attribute\Retry;
 
-it('exposes the documented retry defaults and accepts exact boundary values', function (): void {
+it('exposes the shared backoff strategy and preserves configured attempt and time limits', function (): void {
     $default = new Retry();
-    expect($default->attempts)->toBe(3)
-        ->and($default->delayMs)->toBe(100)
-        ->and($default->multiplier)->toBe(1.0)
-        ->and($default->maxDelayMs)->toBe(10000)
-        ->and($default->when)->toBeNull();
+    expect($default->maxAttempts)->toBe(3)
+        ->and($default->backoff)->toBeInstanceOf(BackoffInterface::class)
+        ->and($default->when)->toBeNull()
+        ->and($default->maxElapsedMilliseconds)->toBeNull();
 
-    $minimum = new Retry(attempts: 1, delayMs: 0, multiplier: 1.0, maxDelayMs: 0);
-    expect($minimum->attempts)->toBe(1)
-        ->and($minimum->delayMs)->toBe(0)
-        ->and($minimum->maxDelayMs)->toBe(0);
-
-    $maximum = intdiv(PHP_INT_MAX, 1000);
-    $boundary = new Retry(delayMs: $maximum, maxDelayMs: $maximum);
-    expect($boundary->delayMs)->toBe($maximum)
-        ->and($boundary->maxDelayMs)->toBe($maximum);
-    expect(fn () => new Retry(maxDelayMs: $maximum + 1))
-        ->toThrow(InvalidArgumentException::class, 'too large');
+    $strategy = new FixedBackoff(0);
+    $minimum = new Retry(maxAttempts: 1, backoff: $strategy, maxElapsedMilliseconds: 1);
+    expect($minimum->maxAttempts)->toBe(1)
+        ->and($minimum->backoff)->toBe($strategy)
+        ->and($minimum->maxElapsedMilliseconds)->toBe(1);
 });
 
-it('rejects invalid retry attempt and delay configuration', function (array $arguments, string $message): void {
-    expect(fn () => new Retry(...$arguments))->toThrow(InvalidArgumentException::class, $message);
+it('rejects nonpositive attempt and elapsed-time limits', function (array $arguments): void {
+    expect(fn () => new Retry(...$arguments))->toThrow(InvalidArgumentException::class, 'must be positive');
 })->with([
-    'zero attempts' => [['attempts' => 0], 'Attempts must be at least 1'],
-    'negative attempts' => [['attempts' => -1], 'Attempts must be at least 1'],
-    'negative delay' => [['delayMs' => -1], 'Delay must be non-negative'],
-    'multiplier below one' => [['multiplier' => 0.99], 'at least 1.0'],
-    'max below initial delay' => [['delayMs' => 10, 'maxDelayMs' => 9], 'greater than or equal to delay'],
+    'zero attempts' => [['maxAttempts' => 0]],
+    'negative attempts' => [['maxAttempts' => -1]],
+    'zero elapsed budget' => [['maxElapsedMilliseconds' => 0]],
+    'negative elapsed budget' => [['maxElapsedMilliseconds' => -1]],
 ]);

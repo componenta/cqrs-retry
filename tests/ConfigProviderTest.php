@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Componenta\Backoff\FixedBackoff;
 use Componenta\Config\ConfigFactory;
 use Componenta\Config\ConfigKey;
 use Componenta\Config\Environment;
@@ -15,11 +16,11 @@ use Componenta\CQRS\Command\Exception\RetryableExceptionInterface;
 use Componenta\CQRS\Retry\Attribute\Retry;
 use Componenta\CQRS\Retry\ConfigProvider;
 
-#[Retry(attempts: 2, delayMs: 0)]
+#[Retry(maxAttempts: 2, backoff: new FixedBackoff(0))]
 final class RetryProviderCommand
 {
 }
-#[Retry(attempts: 2, delayMs: 0, when: static function (Throwable $failure, OperationInterface $operation, int $attempt): bool {
+#[Retry(maxAttempts: 2, backoff: new FixedBackoff(0), when: static function (Throwable $failure, OperationInterface $operation, int $attempt): bool {
     ++$operation->command->decisions;
 
     return $failure instanceof RetryProviderFailure && $attempt === 1;
