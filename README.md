@@ -71,6 +71,6 @@ The application owns middleware order. Retry outside transaction/lock enters the
 
 Run composer test and composer analyse. The [unification contract](docs/specifications/retry-unification.md) and [verification record](docs/development/integration.md) explain the breaking API and evidence. This branch is not a published release.
 
-The next-major Retry dependency (^2.0) is provisional. This branch is tested against exact unpublished Retry commit `608036b30daedcfa3f850687c603f912179f9f90` with the shared Clock 2.x contracts. The CI path repository is local to the disposable checkout and is not committed in the production manifest.
+The next-major Retry dependency (^2.0) is provisional. This branch is tested against exact unpublished Retry commit `27aeb1ab0cac219f75712794cb91d4bf05ceac80` and Clock commit `728700c39c9524abb3e13b954aab1b21bdd35151` with the shared Clock 2.1 contracts. The CI path repository is local to the disposable checkout and is not committed in the production manifest.
 
 The built-in default Backoff is immutable and may be shared between metadata instances. Explicit strategy instances are retained as supplied; reflection metadata creates fresh attribute instances, and the middleware does not cache application-defined strategies or callback results.
