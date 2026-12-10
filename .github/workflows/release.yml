@@ -32,7 +32,7 @@ jobs:
         if: matrix.dependencies == 'latest stable'
         run: composer update --no-interaction --prefer-dist --no-progress
       - name: Install stable dependencies with Retry and Backoff 1.0.0
-        if: matrix.dependencies == 'minimum Backoff'
+        if: matrix.dependencies == 'minimum Retry and Backoff'
         run: composer update --with componenta/retry:1.0.0 --with componenta/backoff:1.0.0 --no-interaction --prefer-dist --no-progress
       - name: Verify the stable dependency lock
         shell: bash
