@@ -29,6 +29,13 @@ final readonly class Retry
         if ($maxAttempts < 1 || ($maxElapsedMilliseconds !== null && $maxElapsedMilliseconds < 1)) {
             throw new InvalidArgumentException('Attempt limit and configured time budget must be positive.');
         }
-        $this->backoff = $backoff ?? new JitteredBackoff(new FixedBackoff(100), new SymmetricJitter(), 10_000);
+        $this->backoff = $backoff ?? self::defaultBackoff();
+    }
+
+    /** The built-in strategy is immutable and uses only the native random source. */
+    private static function defaultBackoff(): BackoffInterface
+    {
+        static $strategy = new JitteredBackoff(new FixedBackoff(100), new SymmetricJitter(), 10_000);
+        return $strategy;
     }
 }

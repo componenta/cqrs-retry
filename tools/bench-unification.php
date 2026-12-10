@@ -21,12 +21,13 @@ function requireCondition(bool $condition, string $message): void
 }
 
 if (($argv[1] ?? '') === '--worker') {
-    [$mode, $legacyCqrs, $legacyCore, $priorCqrs, $priorCore] = array_slice($argv, 2, 5);
+    [$mode, $legacyCqrs, $legacyCore, $priorCqrs, $priorCore, $priorAdapter] = array_slice($argv, 2, 6);
     $root = dirname(__DIR__);
     $loader = require $root . '/vendor/autoload.php';
     $cqrsSource = match ($mode) {
         'legacy' => $legacyCqrs . '/src',
         'core-v1', 'previous', 'core-optimized' => $priorCqrs . '/src',
+        'adapter-optimized' => $priorAdapter . '/src',
         'unified' => $root . '/src',
         default => throw new InvalidArgumentException('Unknown benchmark worker.'),
     };
@@ -116,11 +117,12 @@ $legacyCqrs = realpath($argv[1] ?? '');
 $legacyCore = realpath($argv[2] ?? '');
 $priorCqrs = realpath($argv[3] ?? '');
 $priorCore = realpath($argv[4] ?? '');
-requireCondition($legacyCqrs !== false && $legacyCore !== false && $priorCqrs !== false && $priorCore !== false,
-    'Pass the four exact baseline source checkouts.');
+$priorAdapter = realpath($argv[5] ?? '');
+requireCondition($legacyCqrs !== false && $legacyCore !== false && $priorCqrs !== false && $priorCore !== false && $priorAdapter !== false,
+    'Pass the five exact baseline source checkouts.');
 requireCondition(is_file($legacyCqrs . '/src/Command/Middleware/RetryMiddleware.php')
     && is_file($legacyCore . '/src/RetryExecutor.php'), 'Missing baseline source files.');
-$modes = ['legacy', 'core-v1', 'previous', 'core-optimized', 'unified'];
+$modes = ['legacy', 'core-v1', 'previous', 'core-optimized', 'adapter-optimized', 'unified'];
 $samples = [];
 $phpVersion = null;
 for ($round = 0; $round < 7; ++$round) {
@@ -129,7 +131,7 @@ for ($round = 0; $round < 7; ++$round) {
     $order = [...array_slice($modes, $offset), ...array_slice($modes, 0, $offset)];
     if ($round % 2 !== 0) { $order = array_reverse($order); }
     foreach ($order as $mode) {
-        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', __FILE__, '--worker', $mode, $legacyCqrs, $legacyCore, $priorCqrs, $priorCore],
+        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', __FILE__, '--worker', $mode, $legacyCqrs, $legacyCore, $priorCqrs, $priorCore, $priorAdapter],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         requireCondition(is_resource($process), 'Cannot launch benchmark worker.');
         fclose($pipes[0]);

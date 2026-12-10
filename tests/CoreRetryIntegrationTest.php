@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Componenta\Backoff\FixedBackoff;
+use Componenta\Backoff\BackoffInterface;
 use Componenta\CQRS\Command\Metadata\ReflectionCommandMetadataProvider;
 use Componenta\CQRS\Command\Middleware\OperationHandlerInterface;
 use Componenta\CQRS\Command\Middleware\RetryMiddleware;
@@ -192,4 +193,43 @@ it('uses the documented default wait bounds and stops scheduling after the succe
     foreach ($waits as $delay) {
         expect($delay)->toBeGreaterThanOrEqual(75)->toBeLessThanOrEqual(125);
     }
+});
+
+
+final class InvocationLocalBackoff implements BackoffInterface
+{
+    private int $calls = 0;
+
+    public function delayFor(int $retryOrdinal): int
+    {
+        return ++$this->calls;
+    }
+}
+
+#[Retry(maxAttempts: 2, backoff: new InvocationLocalBackoff())]
+final class StatefulBackoffCommand {}
+
+it('does not share stateful command strategies across metadata resolutions', function (): void {
+    $waits = [];
+    $middleware = new RetryMiddleware(
+        new ReflectionCommandMetadataProvider(),
+        executor: CallbackSleeper::executor(static function (int $delay) use (&$waits): void { $waits[] = $delay; }),
+        condition: new CallbackCondition(static fn (RetryAttempt $attempt): bool => $attempt->exception instanceof RuntimeException),
+    );
+    $operation = Operation::create(new StatefulBackoffCommand());
+    for ($i = 0; $i < 3; ++$i) {
+        $handler = new class implements OperationHandlerInterface {
+            public int $calls = 0;
+            public function handle(OperationInterface $operation): OperationInterface
+            {
+                if (++$this->calls === 1) {
+                    throw new RuntimeException('retryable');
+                }
+                return $operation;
+            }
+        };
+        expect($middleware->execute($operation, $handler))->toBe($operation)
+            ->and($handler->calls)->toBe(2);
+    }
+    expect($waits)->toBe([1, 1, 1]);
 });

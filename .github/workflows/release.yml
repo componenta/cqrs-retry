@@ -111,6 +111,14 @@ jobs:
           ref: 40005b33c949eb5ee9ae81e499044455925ebcf2
           path: .previous-retry
           persist-credentials: false
+      - name: Checkout the direct classifier implementation
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        uses: actions/checkout@v7
+        with:
+          repository: componenta/cqrs-retry
+          ref: 18328e65e4f39694862d9a8eba9eaa60378a1ae5
+          path: .previous-adapter
+          persist-credentials: false
       - name: Paired middleware throughput comparison
         if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
         run: |
@@ -119,7 +127,8 @@ jobs:
           test "$(git -C .baseline-retry rev-parse HEAD)" = "0e63f3d0b678c3750653da88770b22449bc7cc60"
           test "$(git -C .previous-cqrs rev-parse HEAD)" = "1ad06e147febe0905168cbaf0d12d368ee9115fc"
           test "$(git -C .previous-retry rev-parse HEAD)" = "40005b33c949eb5ee9ae81e499044455925ebcf2"
-          php tools/bench-unification.php .baseline-cqrs .baseline-retry .previous-cqrs .previous-retry
+          test "$(git -C .previous-adapter rev-parse HEAD)" = "18328e65e4f39694862d9a8eba9eaa60378a1ae5"
+          php tools/bench-unification.php .baseline-cqrs .baseline-retry .previous-cqrs .previous-retry .previous-adapter
 
   quality:
     runs-on: ubuntu-latest
