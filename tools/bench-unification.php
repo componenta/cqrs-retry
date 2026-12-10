@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Componenta\Backoff\FixedBackoff;
 use Componenta\CQRS\Command\Metadata\ReflectionCommandMetadataProvider;
+use Componenta\CQRS\Command\Middleware\Internal\CommandRetryCondition;
 use Componenta\CQRS\Command\Middleware\OperationHandlerInterface;
 use Componenta\CQRS\Command\Middleware\RetryMiddleware;
 use Componenta\CQRS\Command\Operation;
@@ -12,6 +13,8 @@ use Componenta\CQRS\Command\OperationResult;
 use Componenta\CQRS\Command\Exception\RetryableExceptionInterface;
 use Componenta\CQRS\Retry\Attribute\Retry;
 use Componenta\Retry\RetryExecutor;
+use Componenta\Retry\RetryOnException;
+use Componenta\Retry\RetryPolicy;
 
 function requireCondition(bool $condition, string $message): void
 {
@@ -26,7 +29,7 @@ if (($argv[1] ?? '') === '--worker') {
     $loader = require $root . '/vendor/autoload.php';
     $cqrsSource = match ($mode) {
         'legacy' => $legacyCqrs . '/src',
-        'previous', 'clock-optimized', 'unified' => $root . '/src',
+        'previous', 'clock-optimized', 'unified', 'core-fresh-policy', 'core-reused-policy' => $root . '/src',
         default => throw new InvalidArgumentException('Unknown benchmark worker.'),
     };
     $loader->addPsr4('Componenta\\CQRS\\', $cqrsSource, true);
@@ -61,7 +64,17 @@ if (($argv[1] ?? '') === '--worker') {
     final class BenchPlainCommand {}
     final class BenchFailure extends RuntimeException implements RetryableExceptionInterface {}
 
-    $middleware = new RetryMiddleware(new ReflectionCommandMetadataProvider());
+    $metadata = new ReflectionCommandMetadataProvider();
+    $middleware = new RetryMiddleware($metadata);
+    $attribution = $mode === 'core-fresh-policy' || $mode === 'core-reused-policy';
+    if ($attribution) {
+        requireCondition(realpath((new ReflectionClass(RetryPolicy::class))->getFileName())
+            === realpath($coreSource . '/RetryPolicy.php'), 'Wrong policy source.');
+        requireCondition(realpath((new ReflectionClass(CommandRetryCondition::class))->getFileName())
+            === realpath($cqrsSource . '/Command/Middleware/Internal/CommandRetryCondition.php'), 'Wrong classifier source.');
+        $executor = new RetryExecutor();
+        $fallback = new RetryOnException(RetryableExceptionInterface::class);
+    }
     $results = [];
     foreach ([
         'unmarked-success' => [new BenchPlainCommand(), 0],
@@ -92,10 +105,41 @@ if (($argv[1] ?? '') === '--worker') {
             }
         };
 
-        $invoke = static function () use ($middleware, $operation, $handler, $success, $failure, $failures): void {
+        // Controlled CPU attribution only: prepare immutable scenario
+        // metadata outside timing, without changing production dispatch.
+        $dispatch = static fn (): OperationInterface => $middleware->execute($operation, $handler);
+        if ($attribution) {
+            $retry = $metadata->get($operation->command, Retry::class);
+            if ($retry === null) {
+                requireCondition($name === 'unmarked-success', 'Marked operation lost retry metadata.');
+                $dispatch = static fn (): OperationInterface => $handler->handle($operation);
+            } else {
+                requireCondition($retry instanceof Retry && $name !== 'unmarked-success', 'Unexpected retry metadata.');
+                $makePolicy = static fn (): RetryPolicy => new RetryPolicy(
+                    $retry->maxAttempts,
+                    $retry->backoff,
+                    new CommandRetryCondition($operation, $retry, $fallback),
+                    $retry->maxElapsedMilliseconds,
+                );
+                if ($mode === 'core-fresh-policy') {
+                    // Rebuild the invocation-local classifier, policy and callable,
+                    // omitting only repeated metadata materialization.
+                    $dispatch = static fn (): OperationInterface => $executor->execute(
+                        static fn (): OperationInterface => $handler->handle($operation),
+                        $makePolicy(),
+                    );
+                } else {
+                    $policy = $makePolicy();
+                    $call = static fn (): OperationInterface => $handler->handle($operation);
+                    $dispatch = static fn (): OperationInterface => $executor->execute($call, $policy);
+                }
+            }
+        }
+
+        $invoke = static function () use ($dispatch, $handler, $success, $failure, $failures): void {
             $handler->calls = 0;
             try {
-                $result = $middleware->execute($operation, $handler);
+                $result = $dispatch();
                 requireCondition($failures < 3 && $result === $success, 'Unexpected successful result.');
             } catch (BenchFailure $error) {
                 requireCondition($failures === 3 && $error === $failure, 'Unexpected failure or lost identity.');
@@ -122,7 +166,7 @@ requireCondition($legacyCqrs !== false && $priorCore !== false && $priorClock !=
     'Pass the three exact baseline source checkouts.');
 requireCondition(is_file($legacyCqrs . '/src/Command/Middleware/RetryMiddleware.php')
     && is_file($priorCore . '/src/RetryExecutor.php') && is_file($priorClock . '/src/Stopwatch.php'), 'Missing baseline source files.');
-$modes = ['legacy', 'previous', 'clock-optimized', 'unified'];
+$modes = ['legacy', 'previous', 'clock-optimized', 'unified', 'core-fresh-policy', 'core-reused-policy'];
 $samples = [];
 $phpVersion = null;
 for ($round = 0; $round < 7; ++$round) {
