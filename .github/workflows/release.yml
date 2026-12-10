@@ -118,6 +118,14 @@ jobs:
           ref: 155f2d68490f7c3c276502dfcebd7a6642541903
           path: .previous-clock
           persist-credentials: false
+      - name: Checkout the previous CQRS Retry adapter
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        uses: actions/checkout@v7
+        with:
+          repository: componenta/cqrs-retry
+          ref: f70e741c74b68b1d6c054208956072d515e9488a
+          path: .prior-adapter
+          persist-credentials: false
       - name: Paired middleware throughput comparison
         if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
         run: |
@@ -125,7 +133,8 @@ jobs:
           test "$(git -C .baseline-cqrs rev-parse HEAD)" = "3faeeda17609d885f8e8fe505d3dff74e5899fd4"
           test "$(git -C .previous-retry rev-parse HEAD)" = "56bf8b7486bc51c08a1462ba4a232c9570c4b62d"
           test "$(git -C .previous-clock rev-parse HEAD)" = "155f2d68490f7c3c276502dfcebd7a6642541903"
-          php tools/bench-unification.php .baseline-cqrs .previous-retry .previous-clock
+          test "$(git -C .prior-adapter rev-parse HEAD)" = "f70e741c74b68b1d6c054208956072d515e9488a"
+          php tools/bench-unification.php .baseline-cqrs .previous-retry .previous-clock .prior-adapter
 
   quality:
     runs-on: ubuntu-latest

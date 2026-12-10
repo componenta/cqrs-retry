@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\CQRS\Command\Middleware\Internal;
 
 use Closure;
+use LogicException;
 use Componenta\CQRS\Command\Exception\RetryConditionException;
 use Componenta\CQRS\Command\OperationInterface;
 use Componenta\CQRS\Retry\Attribute\Retry;
@@ -17,7 +18,7 @@ use TypeError;
 final readonly class CommandRetryCondition implements RetryConditionInterface
 {
     public function __construct(
-        private OperationInterface $operation,
+        private ?OperationInterface $operation,
         private Retry $retry,
         private RetryConditionInterface $fallback,
     ) {}
@@ -32,7 +33,12 @@ final readonly class CommandRetryCondition implements RetryConditionInterface
         $when = $this->retry->when;
         return $when === null
             ? $this->fallback->shouldRetry($attempt)
-            : $this->classify($when, $attempt->exception, $this->operation, $attempt->attemptNumber);
+            : $this->classify(
+                $when,
+                $attempt->exception,
+                $this->operation ?? throw new LogicException('A command callback requires an invocation operation.'),
+                $attempt->attemptNumber,
+            );
     }
 
     /** @param Closure(Throwable, OperationInterface, int): bool $when */

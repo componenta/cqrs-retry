@@ -312,3 +312,37 @@ it('keeps stateful fallback decisions and terminal outcomes local to each defaul
     expect($decisions)->toBe([[1, $first], [1, $second]])->and($waits)->toHaveCount(1);
     expect($waits[0])->toBeGreaterThanOrEqual(75)->toBeLessThanOrEqual(125);
 });
+
+
+#[Retry(maxAttempts: 1)]
+final class SingleAttemptDefaultBackoffCommand {}
+
+it('retains the single-attempt limit with the built-in strategy', function (): void {
+    $failure = new RuntimeException('single attempt');
+    $classified = 0;
+    $waits = [];
+    $handler = new class ($failure) implements OperationHandlerInterface {
+        public int $calls = 0;
+        public function __construct(private Throwable $failure) {}
+        public function handle(OperationInterface $operation): OperationInterface
+        {
+            ++$this->calls;
+            throw $this->failure;
+        }
+    };
+    $middleware = new RetryMiddleware(
+        new ReflectionCommandMetadataProvider(),
+        executor: CallbackSleeper::executor(static function (int $delay) use (&$waits): void { $waits[] = $delay; }),
+        condition: new CallbackCondition(static function (RetryAttempt $attempt) use (&$classified): bool {
+            ++$classified;
+            return true;
+        }),
+    );
+    try {
+        $middleware->execute(Operation::create(new SingleAttemptDefaultBackoffCommand()), $handler);
+        test()->fail('Expected the original single-attempt failure.');
+    } catch (RuntimeException $error) {
+        expect($error)->toBe($failure);
+    }
+    expect($handler->calls)->toBe(1)->and($classified)->toBe(0)->and($waits)->toBe([]);
+});

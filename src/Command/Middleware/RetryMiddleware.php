@@ -17,11 +17,15 @@ use Componenta\Retry\RetryPolicy;
 /** Adapts command metadata and eligibility to the shared synchronous retry executor. */
 final readonly class RetryMiddleware implements MiddlewareInterface
 {
+    private RetryPolicy $defaultPolicy;
+
     public function __construct(
         private CommandMetadataProviderInterface $metadata,
         private RetryExecutor $executor = new RetryExecutor(),
         private RetryConditionInterface $condition = new RetryOnException(RetryableExceptionInterface::class),
-    ) {}
+    ) {
+        $this->defaultPolicy = $this->createPolicy(null, new Retry());
+    }
 
     public function execute(OperationInterface $operation, OperationHandlerInterface $handler): OperationInterface
     {
@@ -30,14 +34,25 @@ final readonly class RetryMiddleware implements MiddlewareInterface
             return $handler->handle($operation);
         }
 
-        $condition = new CommandRetryCondition($operation, $retry, $this->condition);
-        $policy = new RetryPolicy(
-            $retry->maxAttempts,
-            $retry->backoff,
-            $condition,
-            $retry->maxElapsedMilliseconds,
-        );
+        // The built-in strategy is the only one shared across metadata
+        // instances. Never retain custom strategy or invocation objects.
+        $policy = $retry->maxAttempts === $this->defaultPolicy->maxAttempts
+            && $retry->backoff === $this->defaultPolicy->backoff
+            && $retry->when === null
+            && $retry->maxElapsedMilliseconds === null
+            ? $this->defaultPolicy
+            : $this->createPolicy($operation, $retry);
 
         return $this->executor->execute(static fn (): OperationInterface => $handler->handle($operation), $policy);
+    }
+
+    private function createPolicy(?OperationInterface $operation, Retry $retry): RetryPolicy
+    {
+        return new RetryPolicy(
+            $retry->maxAttempts,
+            $retry->backoff,
+            new CommandRetryCondition($operation, $retry, $this->condition),
+            $retry->maxElapsedMilliseconds,
+        );
     }
 }

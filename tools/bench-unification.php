@@ -24,11 +24,12 @@ function requireCondition(bool $condition, string $message): void
 }
 
 if (($argv[1] ?? '') === '--worker') {
-    [$mode, $legacyCqrs, $priorCore, $priorClock] = array_slice($argv, 2, 4);
+    [$mode, $legacyCqrs, $priorCore, $priorClock, $priorAdapter] = array_slice($argv, 2, 5);
     $root = dirname(__DIR__);
     $loader = require $root . '/vendor/autoload.php';
     $cqrsSource = match ($mode) {
         'legacy' => $legacyCqrs . '/src',
+        'prior-adapter' => $priorAdapter . '/src',
         'previous', 'clock-optimized', 'unified', 'core-fresh-policy', 'core-reused-policy' => $root . '/src',
         default => throw new InvalidArgumentException('Unknown benchmark worker.'),
     };
@@ -48,6 +49,8 @@ if (($argv[1] ?? '') === '--worker') {
     requireCondition(realpath((new ReflectionClass(Retry::class))->getFileName())
         === realpath($cqrsSource . '/Retry/Attribute/Retry.php'), 'Wrong attribute source.');
     if ($mode !== 'legacy') {
+        requireCondition(realpath((new ReflectionClass(CommandRetryCondition::class))->getFileName())
+            === realpath($cqrsSource . '/Command/Middleware/Internal/CommandRetryCondition.php'), 'Wrong classifier source.');
         requireCondition(realpath((new ReflectionClass(RetryExecutor::class))->getFileName())
             === realpath($coreSource . '/RetryExecutor.php'), 'Wrong retry executor source.');
     }
@@ -162,11 +165,13 @@ if (($argv[1] ?? '') === '--worker') {
 $legacyCqrs = realpath($argv[1] ?? '');
 $priorCore = realpath($argv[2] ?? '');
 $priorClock = realpath($argv[3] ?? '');
-requireCondition($legacyCqrs !== false && $priorCore !== false && $priorClock !== false,
-    'Pass the three exact baseline source checkouts.');
+$priorAdapter = realpath($argv[4] ?? '');
+requireCondition($legacyCqrs !== false && $priorCore !== false && $priorClock !== false && $priorAdapter !== false,
+    'Pass the four exact baseline source checkouts.');
 requireCondition(is_file($legacyCqrs . '/src/Command/Middleware/RetryMiddleware.php')
-    && is_file($priorCore . '/src/RetryExecutor.php') && is_file($priorClock . '/src/Stopwatch.php'), 'Missing baseline source files.');
-$modes = ['legacy', 'previous', 'clock-optimized', 'unified', 'core-fresh-policy', 'core-reused-policy'];
+    && is_file($priorCore . '/src/RetryExecutor.php') && is_file($priorClock . '/src/Stopwatch.php')
+    && is_file($priorAdapter . '/src/Command/Middleware/RetryMiddleware.php'), 'Missing baseline source files.');
+$modes = ['legacy', 'previous', 'clock-optimized', 'prior-adapter', 'unified', 'core-fresh-policy', 'core-reused-policy'];
 $samples = [];
 $phpVersion = null;
 for ($round = 0; $round < 7; ++$round) {
@@ -175,7 +180,7 @@ for ($round = 0; $round < 7; ++$round) {
     $order = [...array_slice($modes, $offset), ...array_slice($modes, 0, $offset)];
     if ($round % 2 !== 0) { $order = array_reverse($order); }
     foreach ($order as $mode) {
-        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', __FILE__, '--worker', $mode, $legacyCqrs, $priorCore, $priorClock],
+        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', __FILE__, '--worker', $mode, $legacyCqrs, $priorCore, $priorClock, $priorAdapter],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         requireCondition(is_resource($process), 'Cannot launch benchmark worker.');
         fclose($pipes[0]);
