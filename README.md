@@ -1,125 +1,72 @@
 # Componenta CQRS Retry
 
-Synchronous command retries with bounded attempts, backoff, and optional native PHP conditions in `#[Retry]`.
+Synchronous command retries using Componenta Retry and Backoff. Requires 64-bit PHP 8.5.13+, CQRS 5, Config 4, Retry 1.x and Backoff 1.x. [Русская документация](README.ru.md).
 
-[Русская документация](README.ru.md)
-
-## Requirements and registration
-
-The v4 line requires PHP **8.5.13+** on a 64-bit platform, Componenta Backoff **1**, CQRS **5**, and Config **4**.
+## Installation and registration
 
 ```bash
 composer require componenta/cqrs-retry
 ```
 
-Register the providers and add `Componenta\CQRS\Command\Middleware\RetryMiddleware` to the command middleware chain:
+Register the CQRS and CQRS Retry config providers, and add `Componenta\CQRS\Command\Middleware\RetryMiddleware` to the command pipeline.
 
 ```php
-return [
-    new Componenta\CQRS\ConfigProvider(),
-    new Componenta\CQRS\Retry\ConfigProvider(),
-];
-```
-
-The factory uses CQRS `CommandMetadataProviderInterface`. The default provider caches reflection descriptors and creates fresh attribute instances. The middleware reads metadata once per entry and retains no condition or decision across entries.
-
-## Default eligibility
-
-```php
+use Componenta\Backoff\ExponentialBackoff;
+use Componenta\Backoff\JitteredBackoff;
+use Componenta\Backoff\SymmetricJitter;
 use Componenta\CQRS\Retry\Attribute\Retry;
 
-#[Retry(attempts: 3, delayMs: 100, multiplier: 2.0, maxDelayMs: 1000)]
+#[Retry(
+    maxAttempts: 3,
+    backoff: new JitteredBackoff(new ExponentialBackoff(100, 1_000), new SymmetricJitter(), 1_000),
+    maxElapsedMilliseconds: 5_000,
+)]
 final readonly class RefreshRecord
 {
     public function __construct(public string $recordId) {}
 }
 ```
 
-With `when: null`, a failed attempt is eligible when its throwable implements `Componenta\CQRS\Command\Exception\RetryableExceptionInterface` or matches an exception class/interface in the middleware's `retryableExceptions` list. Commands without `Retry` metadata execute once.
+## Metadata
 
-`attempts` counts **all handler invocations, including the initial call**. Exhaustion rethrows the exact last handler throwable without another decision or wait. A successful call immediately returns the exact operation returned by the handler.
+| Argument | Default | Contract |
+|---|---|---|
+| `maxAttempts` | `3` | Positive total handler invocation limit, including the first call. |
+| `backoff` | Fixed 100 ms with 25% symmetric jitter | A shared BackoffInterface implementation. Default jitter cap is 10,000 ms. |
+| `when` | `null` | Optional command-aware replacement classifier. |
+| `maxElapsedMilliseconds` | `null` | Optional positive retry-admission time budget, not an execution timeout. |
 
-## Per-command conditions
+With no Retry attribute, the handler runs once. By default, only thrown exceptions implementing `Componenta\CQRS\Command\Exception\RetryableExceptionInterface` are eligible. This marker extends Throwable. To select a different default classifier or use controlled waiting, inject the shared RetryConditionInterface and RetryExecutor into the middleware constructor. For example, use RetryOnException with the marker and explicit application exception types. No second sleep, jitter or retry algorithm exists in this package.
 
-An explicit condition **replaces** the marker/configured-list classifier. It can admit an otherwise unlisted failure or veto an otherwise retryable failure. The attempt limit still applies first.
+## Command conditions
 
 ```php
+use Componenta\Backoff\FixedBackoff;
 use Componenta\CQRS\Command\OperationInterface;
 use Componenta\CQRS\Retry\Attribute\Retry;
 
-final class TemporaryReadFailure extends RuntimeException {}
-
-#[Retry(attempts: 3, when: self::mayRepeat(...))]
-final readonly class RefreshExternalRecord
+#[Retry(maxAttempts: 3, backoff: new FixedBackoff(100), when: self::mayRepeat(...))]
+final readonly class RefreshSnapshot
 {
-    public function __construct(public string $recordId) {}
-
-    private static function mayRepeat(
-        Throwable $failure,
-        OperationInterface $operation,
-        int $failedAttempt,
-    ): bool {
-        return $failure instanceof TemporaryReadFailure
-            && $operation->command instanceof self;
+    private static function mayRepeat(Throwable $failure, OperationInterface $operation, int $failedAttempt): bool
+    {
+        return $failure instanceof TemporaryReadFailure;
     }
 }
 ```
 
-The callback contract is `Closure(Throwable, OperationInterface, int): bool`:
+The example's TemporaryReadFailure is application-defined. An explicit condition replaces the configured default classifier. Its signature is Closure(Throwable, OperationInterface, int): bool. The arguments are the original thrown object, original operation and one-based failed attempt number. A successful outcome or final allowed failure never invokes the application condition. The callback runs during dispatch, not metadata discovery, and must return an actual boolean. Reassignment of callback arguments cannot change executor state. Shared command objects remain mutable. Native first-class callable scope is preserved; inline attribute callbacks must be capture-free static functions.
 
-- The first argument is the exact throwable from the failed downstream attempt.
-- The second is the original operation supplied to this middleware entry, including its command and attributes.
-- The third is the one-based attempt that just failed: `1` after the initial call.
+Condition failures raise RetryConditionException with the original handler failure, condition failure and primary previous exception. Scheduling and injected clock/sleeper failures propagate without reclassification. The default classifier is the shared core classifier; its own failures likewise propagate.
 
-A condition runs once after a failed attempt only when another attempt remains, before jitter and waiting. It never runs on metadata discovery, the initial successful path, or the final allowed failure. Returning `false` rethrows the original failure without waiting; `true` uses the existing scheduler. There is no default-classifier fallback.
+## Timing, ownership and migration
 
-Results must be actual booleans. Integer, string, null, and other truthy/falsy results are invalid. Reassigning a callback argument by reference cannot replace the original failure, operation, or attempt counter. Shared objects remain mutable under ordinary PHP semantics.
+Backoff receives the one-based retry ordinal. Jitter, cap and rounding belong to the chosen strategy. ExponentialBackoff computes the final ordinal interval, rather than truncating every previous interval: 5 ms at factor 1.5 gives 5, 7, 11 ms. Integer multiplication and percentage bounds use the core arithmetic, correcting former float precision loss. The old scalar scheduling and middleware sleep/random configuration are removed; use FixedBackoff, ExponentialBackoff, JitteredBackoff and an injected executor instead.
 
-For inline attribute callbacks use a capture-free `static function`, for example:
+The elapsed budget includes work, classification, delay calculation and waiting. A candidate delay equal to or above remaining budget is rejected. Running operations cannot be interrupted. Every invocation receives the same original operation; a successful result is returned exactly and a terminal handler throwable is rethrown unchanged. A retry is not a transaction rollback or idempotency guarantee.
 
-```php
-#[Retry(when: static function (Throwable $failure, OperationInterface $operation, int $failedAttempt): bool {
-    return $failure instanceof TemporaryReadFailure;
-})]
-final readonly class RefreshSnapshot {}
-```
-
-First-class function/static-method callables retain native scope, including private methods. `fn` and `static fn` are not permitted in PHP 8.5 constant expressions. PHP **8.5.13+** is required for the corrected trait first-class-callable scope and visibility behavior. Programmatic metadata accepts `?Closure`; there is no callback service lookup or argument autowiring.
-
-## Condition failures
-
-If the condition throws, has an incompatible signature, or returns a non-boolean value, the middleware throws `Componenta\CQRS\Command\Exception\RetryConditionException`:
-
-| Member | Value |
-|---|---|
-| `primaryFailure` | Exact handler throwable being classified. |
-| `conditionFailure` | Exact callback throwable, or a `TypeError` for an invalid untyped result. |
-| `getPrevious()` | The primary handler throwable. |
-
-The exception message identifies the failed attempt and boolean decision contract without copying command payloads or failure messages. A condition failure terminates this middleware entry: no fallback classification, jitter, wait, or further handler invocation. Metadata errors stay metadata errors. Sleep/random-source failures propagate as scheduling failures and are not reclassified.
-
-## Scheduling and operation identity
-
-| Attribute argument | Default | Contract |
-|---|---|---|
-| `attempts` | `3` | At least one total handler invocation. |
-| `delayMs` | `100` | Initial non-negative delay in milliseconds. |
-| `multiplier` | `1.0` | Finite multiplier of at least one. |
-| `maxDelayMs` | `10000` | Cap at least `delayMs`, safe for microsecond conversion. |
-| `when` | `null` | Optional replacement classifier. |
-
-The middleware's `jitter` option defaults to `true` and adds up to ±25%, bounded by the delay cap. Zero delay skips waiting and random sampling. The constructor has optional `sleep(int $milliseconds): void` and `randomInt(int $min, int $max): int` closures; defaults use `usleep()` and `random_int()`. The registered factory uses the defaults.
-
-Each retry scales the previous unjittered delay, rounds it down and applies the cap. The default jitter draws from the full symmetric range before applying the cap. A custom random source receives inclusive signed bounds.
-
-Every attempt receives the original operation. Its immutability is shallow: command mutations, external I/O, and transaction effects are not undone. The application condition must admit only work it can safely repeat; this feature adds no automatic idempotency key or redelivery persistence.
-
-## Middleware order
-
-The application controls topology. With retry outside transaction middleware, each attempt enters a fresh transaction middleware invocation. With transaction outside retry, attempts share the enclosing transaction.
-
-With lock outside retry, one acquisition surrounds the attempts. With retry outside lock, each attempt resolves/acquires/releases its own lock. The condition changes eligibility and does not insert or reorder middleware.
+The application owns middleware order. Retry outside transaction/lock enters them again for each attempt; transaction/lock outside retry surrounds the attempts. Do not retry indeterminate side effects without reconciliation or a stable idempotency contract.
 
 ## Development
 
-Run `composer test` and `composer analyse`. See the [implementation specification](docs/specifications/attribute-callbacks.md) for acceptance criteria and [integration verification](docs/development/integration.md) for dependency revisions and reproducible development setup.
+Run composer test and composer analyse. The [unification contract](docs/specifications/retry-unification.md) and [verification record](docs/development/integration.md) explain the breaking API and evidence. This branch is not a published release.

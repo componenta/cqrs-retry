@@ -1,5 +1,7 @@
 # Retry-condition integration verification
 
+> Historical v4 verification follows; new integration evidence is recorded at the end of this file.
+
 ## Verify the stable dependency graph
 
 Use 64-bit PHP 8.5.13 or any later 8.5 patch and Composer 2. Install with `composer update --prefer-dist`, then run `composer test` and `composer analyse`. The package uses the published CQRS 5, Config 4, and Backoff 1 dependency graph. To check the minimum supported Backoff version, run `composer update --with componenta/backoff:1.0.0 --prefer-dist` before repeating both checks.
@@ -20,3 +22,10 @@ CI checks the latest stable dependency graph and the specified minimum dependenc
 ### Lock/retry composition
 
 Follow the [joint installation and composition check](https://github.com/componenta/cqrs-lock/blob/v4.0.0/docs/development/integration.md#lockretry-composition) to exercise both middleware orders with the published packages.
+
+
+## Shared RetryExecutor verification (2026-12-10)
+
+- RED at `aa38674b92202b1bdcbfc8c43ffa12d4de3815e8`: all four configurations reported 57 passing tests and the expected failure for missing executor injection ([run](https://github.com/componenta/cqrs-retry/actions/runs/48598661231)).
+- GREEN at `485d42bc8bce14d2b858a470e0135428bdb6278d`: four verification configurations passed, 48 tests / 210 assertions and PHPStan MAX ([run](https://github.com/componenta/cqrs-retry/actions/runs/48599313441)). The obsolete native sleep probe and constructor validation cases for removed scheduler/exception-list arguments were replaced by shared policy composition. The reduced count is not a skipped test or threshold change. Updated ordinal and exact arithmetic expectations are documented in the new contract.
+- Follow-up checks exercise elapsed budget propagation and the injected classifier through the real executor. Minimum dependency verification now pins both Retry and Backoff 1.0.0. No release authorized. Cross-package integration with the unpublished CQRS Lock revision and full mutation audit remain separate acceptance tasks.

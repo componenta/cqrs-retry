@@ -1,6 +1,6 @@
 # Retry consolidation
 
-Status: test-first migration in progress. No release authorized.
+Status: shared executor migration passed functional/static matrix; follow-up budget and classifier checks pending. No release authorized.
 
 The shared RetryExecutor owns the attempt lifecycle, time budgets, outcome retention, and sleep. Backoff owns delay and jitter strategies. CQRS middleware owns metadata, the original operation, and its command-specific predicate adaptation. No second retry loop, float scaling fallback, native sleep implementation, or jitter arithmetic remains in the adapter.
 
@@ -9,3 +9,5 @@ The CQRS metadata will use maxAttempts, a BackoffInterface instance, an optional
 Retain exact handler results and failures, original operation identity, native attribute callback scope, explicit predicate replacement, no application predicate on success or final failure, and reentrant/Fiber isolation. Preserve condition failures and their primary cause. The core classifier sees every outcome; the CQRS adapter short-circuits success and the final attempt before calling application predicates.
 
 Public seams: middleware execute with real core executor, controlled sleeper and clock, real backoff strategies, and existing metadata/provider and handler boundaries. This proves CQRS composition, not the independent arithmetic or native sleep implementation of dependencies. No duplicate test suite for third-party or shared core behavior.
+
+The middleware accepts a RetryExecutor and a RetryConditionInterface. The default condition uses RetryOnException with the CQRS marker (which extends Throwable). A configured core classifier is used only if the attribute supplies no command-aware condition. The attribute's attempt and elapsed limits are validated on materialization; the executor also enforces its own public policy invariants. Legacy callback error projection remains CQRS-specific.

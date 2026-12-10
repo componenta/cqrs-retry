@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\CQRS\Command\Middleware;
 
+use Closure;
 use Componenta\CQRS\Command\Exception\RetryableExceptionInterface;
 use Componenta\CQRS\Command\Exception\RetryConditionException;
 use Componenta\CQRS\Command\Metadata\CommandMetadataProviderInterface;
@@ -42,7 +43,7 @@ final readonly class RetryMiddleware implements MiddlewareInterface
             }
             return $retry->when === null
                 ? $this->condition->shouldRetry($attempt)
-                : $this->classify($retry, $attempt->exception, $operation, $attempt->attemptNumber);
+                : $this->classify($retry->when, $attempt->exception, $operation, $attempt->attemptNumber);
         });
         $policy = new RetryPolicy(
             $retry->maxAttempts,
@@ -54,17 +55,13 @@ final readonly class RetryMiddleware implements MiddlewareInterface
         return $this->executor->execute(static fn (): OperationInterface => $handler->handle($operation), $policy);
     }
 
+    /** @param Closure(Throwable, OperationInterface, int): bool $when */
     private function classify(
-        Retry $retry,
+        Closure $when,
         Throwable $failure,
         OperationInterface $operation,
         int $failedAttempt,
     ): bool {
-        $when = $retry->when;
-        if ($when === null) {
-            throw new \LogicException('Expected an explicit CQRS retry condition.');
-        }
-
         // Preserve the original values if application code reassigns its argument slots.
         $failureInput = $failure;
         $operationInput = $operation;

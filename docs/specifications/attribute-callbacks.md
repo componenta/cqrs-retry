@@ -1,5 +1,7 @@
 # Per-command retry conditions
 
+> Historical v4 specification. Scheduling parameters and middleware construction are superseded by [Retry consolidation](retry-unification.md). Operation-aware callback resolution and failure identity remain applicable.
+
 **Readiness:** `implemented` — verified against the latest compatible library graph; see [integration verification](../development/integration.md).
 
 ## Objective
