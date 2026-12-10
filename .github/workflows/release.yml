@@ -79,6 +79,29 @@ jobs:
       - run: composer audit --locked
       - run: composer test
       - run: composer analyse
+      - name: Checkout the original CQRS Retry implementation
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        uses: actions/checkout@v7
+        with:
+          repository: componenta/cqrs-retry
+          ref: 3faeeda17609d885f8e8fe505d3dff74e5899fd4
+          path: .baseline-cqrs
+          persist-credentials: false
+      - name: Checkout the original shared Retry executor
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        uses: actions/checkout@v7
+        with:
+          repository: componenta/retry
+          ref: 0e63f3d0b678c3750653da88770b22449bc7cc60
+          path: .baseline-retry
+          persist-credentials: false
+      - name: Paired middleware throughput comparison
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        run: |
+          set -euo pipefail
+          test "$(git -C .baseline-cqrs rev-parse HEAD)" = "3faeeda17609d885f8e8fe505d3dff74e5899fd4"
+          test "$(git -C .baseline-retry rev-parse HEAD)" = "0e63f3d0b678c3750653da88770b22449bc7cc60"
+          php tools/bench-unification.php .baseline-cqrs .baseline-retry
 
   quality:
     runs-on: ubuntu-latest
