@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: componenta/retry
-          ref: 40005b33c949eb5ee9ae81e499044455925ebcf2
+          ref: 56bf8b7486bc51c08a1462ba4a232c9570c4b62d
           path: .integration-retry
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -37,7 +37,7 @@ jobs:
       - name: Configure exact unpublished Retry core in CI
         run: |
           set -euo pipefail
-          test "$(git -C .integration-retry rev-parse HEAD)" = "40005b33c949eb5ee9ae81e499044455925ebcf2"
+          test "$(git -C .integration-retry rev-parse HEAD)" = "56bf8b7486bc51c08a1462ba4a232c9570c4b62d"
           composer config --json repositories.unified-retry '{"type":"path","url":".integration-retry","options":{"symlink":false,"versions":{"componenta/retry":"2.0.0"}}}'
       - name: Install latest stable dependencies
         if: matrix.dependencies == 'latest stable'
@@ -95,13 +95,31 @@ jobs:
           ref: 0e63f3d0b678c3750653da88770b22449bc7cc60
           path: .baseline-retry
           persist-credentials: false
+      - name: Checkout the previous unified CQRS implementation
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        uses: actions/checkout@v7
+        with:
+          repository: componenta/cqrs-retry
+          ref: 1ad06e147febe0905168cbaf0d12d368ee9115fc
+          path: .previous-cqrs
+          persist-credentials: false
+      - name: Checkout the previous unified core implementation
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        uses: actions/checkout@v7
+        with:
+          repository: componenta/retry
+          ref: 40005b33c949eb5ee9ae81e499044455925ebcf2
+          path: .previous-retry
+          persist-credentials: false
       - name: Paired middleware throughput comparison
         if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
         run: |
           set -euo pipefail
           test "$(git -C .baseline-cqrs rev-parse HEAD)" = "3faeeda17609d885f8e8fe505d3dff74e5899fd4"
           test "$(git -C .baseline-retry rev-parse HEAD)" = "0e63f3d0b678c3750653da88770b22449bc7cc60"
-          php tools/bench-unification.php .baseline-cqrs .baseline-retry
+          test "$(git -C .previous-cqrs rev-parse HEAD)" = "1ad06e147febe0905168cbaf0d12d368ee9115fc"
+          test "$(git -C .previous-retry rev-parse HEAD)" = "40005b33c949eb5ee9ae81e499044455925ebcf2"
+          php tools/bench-unification.php .baseline-cqrs .baseline-retry .previous-cqrs .previous-retry
 
   quality:
     runs-on: ubuntu-latest
@@ -110,7 +128,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: componenta/retry
-          ref: 40005b33c949eb5ee9ae81e499044455925ebcf2
+          ref: 56bf8b7486bc51c08a1462ba4a232c9570c4b62d
           path: .integration-retry
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -123,7 +141,7 @@ jobs:
       - name: Configure exact unpublished Retry core in CI
         run: |
           set -euo pipefail
-          test "$(git -C .integration-retry rev-parse HEAD)" = "40005b33c949eb5ee9ae81e499044455925ebcf2"
+          test "$(git -C .integration-retry rev-parse HEAD)" = "56bf8b7486bc51c08a1462ba4a232c9570c4b62d"
           composer config --json repositories.unified-retry '{"type":"path","url":".integration-retry","options":{"symlink":false,"versions":{"componenta/retry":"2.0.0"}}}'
       - run: composer update --with componenta/clock:2.0.0 --with componenta/backoff:1.0.0 --no-interaction --prefer-dist --no-progress
       - name: Verify the exact Retry source fixture

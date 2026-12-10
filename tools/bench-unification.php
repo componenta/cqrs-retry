@@ -21,23 +21,27 @@ function requireCondition(bool $condition, string $message): void
 }
 
 if (($argv[1] ?? '') === '--worker') {
-    [$mode, $legacyCqrs, $legacyCore] = array_slice($argv, 2, 3);
+    [$mode, $legacyCqrs, $legacyCore, $priorCqrs, $priorCore] = array_slice($argv, 2, 5);
     $root = dirname(__DIR__);
     $loader = require $root . '/vendor/autoload.php';
-    if ($mode === 'legacy') {
-        $loader->addPsr4('Componenta\\CQRS\\', $legacyCqrs . '/src', true);
-    } elseif ($mode === 'core-v1') {
-        $loader->addPsr4('Componenta\\Retry\\', $legacyCore . '/src', true);
-    } elseif ($mode !== 'unified') {
-        throw new InvalidArgumentException('Unknown benchmark worker.');
-    }
-    $cqrsSource = $mode === 'legacy' ? $legacyCqrs . '/src' : $root . '/src';
+    $cqrsSource = match ($mode) {
+        'legacy' => $legacyCqrs . '/src',
+        'core-v1', 'previous', 'core-optimized' => $priorCqrs . '/src',
+        'unified' => $root . '/src',
+        default => throw new InvalidArgumentException('Unknown benchmark worker.'),
+    };
+    $loader->addPsr4('Componenta\\CQRS\\', $cqrsSource, true);
+    $coreSource = match ($mode) {
+        'core-v1' => $legacyCore . '/src',
+        'previous' => $priorCore . '/src',
+        default => $root . '/vendor/componenta/retry/src',
+    };
+    $loader->addPsr4('Componenta\\Retry\\', $coreSource, true);
     requireCondition(realpath((new ReflectionClass(RetryMiddleware::class))->getFileName())
         === realpath($cqrsSource . '/Command/Middleware/RetryMiddleware.php'), 'Wrong middleware source.');
     requireCondition(realpath((new ReflectionClass(Retry::class))->getFileName())
         === realpath($cqrsSource . '/Retry/Attribute/Retry.php'), 'Wrong attribute source.');
     if ($mode !== 'legacy') {
-        $coreSource = $mode === 'core-v1' ? $legacyCore . '/src' : $root . '/vendor/componenta/retry/src';
         requireCondition(realpath((new ReflectionClass(RetryExecutor::class))->getFileName())
             === realpath($coreSource . '/RetryExecutor.php'), 'Wrong retry executor source.');
     }
@@ -110,10 +114,13 @@ if (($argv[1] ?? '') === '--worker') {
 
 $legacyCqrs = realpath($argv[1] ?? '');
 $legacyCore = realpath($argv[2] ?? '');
-requireCondition($legacyCqrs !== false && $legacyCore !== false, 'Pass the two exact baseline source checkouts.');
+$priorCqrs = realpath($argv[3] ?? '');
+$priorCore = realpath($argv[4] ?? '');
+requireCondition($legacyCqrs !== false && $legacyCore !== false && $priorCqrs !== false && $priorCore !== false,
+    'Pass the four exact baseline source checkouts.');
 requireCondition(is_file($legacyCqrs . '/src/Command/Middleware/RetryMiddleware.php')
     && is_file($legacyCore . '/src/RetryExecutor.php'), 'Missing baseline source files.');
-$modes = ['legacy', 'core-v1', 'unified'];
+$modes = ['legacy', 'core-v1', 'previous', 'core-optimized', 'unified'];
 $samples = [];
 $phpVersion = null;
 for ($round = 0; $round < 7; ++$round) {
@@ -122,7 +129,7 @@ for ($round = 0; $round < 7; ++$round) {
     $order = [...array_slice($modes, $offset), ...array_slice($modes, 0, $offset)];
     if ($round % 2 !== 0) { $order = array_reverse($order); }
     foreach ($order as $mode) {
-        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', __FILE__, '--worker', $mode, $legacyCqrs, $legacyCore],
+        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', __FILE__, '--worker', $mode, $legacyCqrs, $legacyCore, $priorCqrs, $priorCore],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         requireCondition(is_resource($process), 'Cannot launch benchmark worker.');
         fclose($pipes[0]);
