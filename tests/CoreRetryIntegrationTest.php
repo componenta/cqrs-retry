@@ -10,8 +10,8 @@ use Componenta\CQRS\Command\Operation;
 use Componenta\CQRS\Command\OperationInterface;
 use Componenta\CQRS\Retry\Attribute\Retry;
 use Componenta\Retry\RetryExecutor;
-use Componenta\Retry\SleeperInterface;
-use Componenta\Retry\MonotonicClockInterface;
+use Componenta\Clock\SleeperInterface;
+use Componenta\Clock\ManualMonotonicClock;
 use Componenta\Retry\CallbackCondition;
 use Componenta\Retry\RetryAttempt;
 
@@ -21,11 +21,16 @@ use Componenta\Retry\RetryAttempt;
 final class CoreRetryCommand {}
 
 it('executes CQRS retries through an injected shared retry executor', function (): void {
-    $sleeper = new class implements SleeperInterface {
+    $clock = new ManualMonotonicClock();
+    $sleeper = new class ($clock) implements SleeperInterface {
         public array $waits = [];
-        public function sleep(int $milliseconds): void { $this->waits[] = $milliseconds; }
+        public function __construct(private ManualMonotonicClock $clock) {}
+        public function sleepMicroseconds(int $microseconds): void {
+            $this->waits[] = intdiv($microseconds, 1000);
+            $this->clock->advance($microseconds * 1000);
+        }
     };
-    $middleware = new RetryMiddleware(new ReflectionCommandMetadataProvider(), executor: new RetryExecutor($sleeper));
+    $middleware = new RetryMiddleware(new ReflectionCommandMetadataProvider(), executor: new RetryExecutor($sleeper, $clock));
     $operation = Operation::create(new CoreRetryCommand());
     $handler = new class implements OperationHandlerInterface {
         public int $calls = 0;
@@ -54,17 +59,14 @@ final class BudgetedRetryCommand
 }
 
 it('honors the command elapsed budget including handler work and waiting', function (): void {
-    $clock = new class implements MonotonicClockInterface {
-        public int $now = 0;
-        public function nowMilliseconds(): int { return $this->now; }
-    };
+    $clock = new ManualMonotonicClock();
     $sleeper = new class ($clock) implements SleeperInterface {
         public array $waits = [];
-        public function __construct(private MonotonicClockInterface $clock) {}
-        public function sleep(int $milliseconds): void
+        public function __construct(private ManualMonotonicClock $clock) {}
+        public function sleepMicroseconds(int $microseconds): void
         {
-            $this->waits[] = $milliseconds;
-            $this->clock->now += $milliseconds;
+            $this->waits[] = intdiv($microseconds, 1000);
+            $this->clock->advance($microseconds * 1000);
         }
     };
     $operation = Operation::create(new BudgetedRetryCommand());
@@ -72,13 +74,13 @@ it('honors the command elapsed budget including handler work and waiting', funct
     $last = new RuntimeException('last admitted attempt');
     $handler = new class ($clock, $operation, [$first, $last]) implements OperationHandlerInterface {
         public array $starts = [];
-        public function __construct(private MonotonicClockInterface $clock, private OperationInterface $original, private array $failures) {}
+        public function __construct(private ManualMonotonicClock $clock, private OperationInterface $original, private array $failures) {}
 
         public function handle(OperationInterface $operation): OperationInterface
         {
             expect($operation)->toBe($this->original);
-            $this->starts[] = $this->clock->nowMilliseconds();
-            $this->clock->now += 2;
+            $this->starts[] = intdiv($this->clock->nowNanoseconds(), 1_000_000);
+            $this->clock->advance(2_000_000);
             throw $this->failures[count($this->starts) - 1];
         }
     };
@@ -94,7 +96,7 @@ it('honors the command elapsed budget including handler work and waiting', funct
     }
     expect($handler->starts)->toBe([0, 6])
         ->and($sleeper->waits)->toBe([4])
-        ->and($clock->now)->toBe(8)
+        ->and($clock->nowNanoseconds())->toBe(8_000_000)
         ->and($operation->command->decisions)->toBe([1, 2]);
 });
 
@@ -128,3 +130,35 @@ it('uses the injected core classifier only for a failed attempt with a remaining
     }
     expect($classified)->toBe([[1, $first]])->and($handler->calls)->toBe($allow ? 2 : 1);
 })->with([false, true]);
+
+
+#[Retry(maxAttempts: 2, backoff: new FixedBackoff(PHP_INT_MAX), maxElapsedMilliseconds: PHP_INT_MAX)]
+final class MaximumBudgetRetryCommand {}
+
+it('does not narrow a configured large delay or admit work at the budget boundary', function (): void {
+    $clock = new ManualMonotonicClock();
+    $sleeper = new class implements SleeperInterface {
+        public int $calls = 0;
+        public function sleepMicroseconds(int $microseconds): void
+        {
+            ++$this->calls;
+            throw new LogicException('A delay at the budget boundary must not be scheduled.');
+        }
+    };
+    $failure = new RuntimeException('original failure');
+    $handler = new class ($failure) implements OperationHandlerInterface {
+        public int $calls = 0;
+        public function __construct(private Throwable $failure) {}
+        public function handle(OperationInterface $operation): OperationInterface
+        {
+            ++$this->calls;
+            throw $this->failure;
+        }
+    };
+    $middleware = new RetryMiddleware(new ReflectionCommandMetadataProvider(),
+        executor: new RetryExecutor($sleeper, $clock),
+        condition: new CallbackCondition(static fn (RetryAttempt $attempt): bool => true),
+    );
+    expect(fn () => $middleware->execute(Operation::create(new MaximumBudgetRetryCommand()), $handler))->toThrow($failure);
+    expect($handler->calls)->toBe(1)->and($sleeper->calls)->toBe(0);
+});

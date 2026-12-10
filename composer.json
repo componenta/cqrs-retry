@@ -7,12 +7,13 @@
         "componenta/backoff": "^1.0",
         "componenta/config": "^4.0",
         "componenta/cqrs": "^5.0",
-        "componenta/retry": "^1.0",
+        "componenta/retry": "^2.0",
         "php": "^8.5.13",
         "php-64bit": "*",
         "psr/container": "^2.0"
     },
     "require-dev": {
+        "componenta/clock": "^2.0",
         "pestphp/pest": "^4.0",
         "phpstan/phpstan": "^2.0"
     },
@@ -47,6 +48,8 @@
     "prefer-stable": true,
     "scripts": {
         "test": "@php vendor/bin/pest",
-        "analyse": "@php vendor/bin/phpstan analyse src --level=max"
+        "analyse": "@php vendor/bin/phpstan analyse src --level=max",
+        "test:coverage": "@php vendor/bin/pest --coverage",
+        "test:mutation": "@php vendor/bin/pest --mutate --everything"
     }
 }

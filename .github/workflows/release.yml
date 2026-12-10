@@ -17,9 +17,15 @@ jobs:
       fail-fast: false
       matrix:
         php: ['8.5.13', '8.5']
-        dependencies: ['minimum Retry and Backoff', 'latest stable']
+        dependencies: ['minimum Clock and Backoff', 'latest stable']
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: componenta/retry
+          ref: 608036b30daedcfa3f850687c603f912179f9f90
+          path: .integration-retry
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -28,13 +34,23 @@ jobs:
       - name: Configure Composer authentication
         run: composer config --global github-oauth.github.com "${{ github.token }}"
       - run: composer validate --strict
+      - name: Configure exact unpublished Retry core in CI
+        run: |
+          set -euo pipefail
+          test "$(git -C .integration-retry rev-parse HEAD)" = "608036b30daedcfa3f850687c603f912179f9f90"
+          composer config --json repositories.unified-retry '{"type":"path","url":".integration-retry","options":{"symlink":false,"versions":{"componenta/retry":"2.0.0"}}}'
       - name: Install latest stable dependencies
         if: matrix.dependencies == 'latest stable'
         run: composer update --no-interaction --prefer-dist --no-progress
-      - name: Install stable dependencies with Retry and Backoff 1.0.0
-        if: matrix.dependencies == 'minimum Retry and Backoff'
-        run: composer update --with componenta/retry:1.0.0 --with componenta/backoff:1.0.0 --no-interaction --prefer-dist --no-progress
-      - name: Verify the stable dependency lock
+      - name: Install with Clock 2.0.0 and Backoff 1.0.0
+        if: matrix.dependencies == 'minimum Clock and Backoff'
+        run: composer update --with componenta/clock:2.0.0 --with componenta/backoff:1.0.0 --no-interaction --prefer-dist --no-progress
+      - name: Verify the exact Retry source fixture
+        run: |
+          cmp .integration-retry/src/RetryExecutor.php vendor/componenta/retry/src/RetryExecutor.php
+          test ! -f vendor/componenta/retry/src/SleeperInterface.php
+          test ! -f vendor/componenta/retry/src/MonotonicClockInterface.php
+      - name: Verify the stable dependency lock and exact local Retry fixture
         shell: bash
         run: |
           php -r '
@@ -43,6 +59,12 @@ jobs:
                   throw new RuntimeException("Expected a stable, unaliased dependency lock.");
               }
               foreach (array_merge($lock["packages"], $lock["packages-dev"]) as $package) {
+                  if ($package["name"] === "componenta/retry") {
+                      if ($package["version"] !== "2.0.0" || ($package["dist"]["type"] ?? null) !== "path" || ($package["dist"]["url"] ?? null) !== ".integration-retry") {
+                          throw new RuntimeException("Expected only the reviewed Retry source fixture.");
+                      }
+                      continue;
+                  }
                   if (str_starts_with($package["name"], "componenta/")) {
                       $dist = $package["dist"] ?? [];
                       if (($dist["type"] ?? null) !== "zip" || !str_starts_with($dist["url"] ?? "", "https://api.github.com/repos/componenta/")
@@ -57,6 +79,37 @@ jobs:
       - run: composer audit --locked
       - run: composer test
       - run: composer analyse
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: componenta/retry
+          ref: 608036b30daedcfa3f850687c603f912179f9f90
+          path: .integration-retry
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5.13'
+          coverage: xdebug
+          tools: composer:v2
+      - run: composer config --global github-oauth.github.com "${{ github.token }}"
+      - run: composer validate --strict
+      - name: Configure exact unpublished Retry core in CI
+        run: |
+          set -euo pipefail
+          test "$(git -C .integration-retry rev-parse HEAD)" = "608036b30daedcfa3f850687c603f912179f9f90"
+          composer config --json repositories.unified-retry '{"type":"path","url":".integration-retry","options":{"symlink":false,"versions":{"componenta/retry":"2.0.0"}}}'
+      - run: composer update --with componenta/clock:2.0.0 --with componenta/backoff:1.0.0 --no-interaction --prefer-dist --no-progress
+      - name: Verify the exact Retry source fixture
+        run: |
+          cmp .integration-retry/src/RetryExecutor.php vendor/componenta/retry/src/RetryExecutor.php
+          test ! -f vendor/componenta/retry/src/SleeperInterface.php
+          test ! -f vendor/componenta/retry/src/MonotonicClockInterface.php
+      - run: composer test:coverage
+      - run: composer test:mutation
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')

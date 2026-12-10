@@ -10,7 +10,6 @@ use Componenta\Backoff\ExponentialBackoff;
 use Componenta\Backoff\JitteredBackoff;
 use Componenta\Backoff\SymmetricJitter;
 use Componenta\CQRS\Tests\Fixture\CallbackSleeper;
-use Componenta\Retry\RetryExecutor;
 use Componenta\Retry\RetryOnException;
 use Componenta\CQRS\Command\Exception\RetryableExceptionInterface;
 use Componenta\CQRS\Command\Exception\RetryConditionException;
@@ -120,7 +119,7 @@ it('lets the condition admit unlisted failures and sees each exact failure and o
     expect($attribute->when)->toBe($when)->and($events)->toBe([]);
     $middleware = new RetryMiddleware(
         metadata($attribute),
-        executor: new RetryExecutor(new CallbackSleeper(static function (int $delay) use (&$events): void { $events[] = ['sleep', $delay]; })),
+        executor: CallbackSleeper::executor(static function (int $delay) use (&$events): void { $events[] = ['sleep', $delay]; }),
     );
 
     expect($middleware->execute($operation, $next))->toBe($success)
@@ -139,7 +138,7 @@ it('lets false veto marker and configured failures without scheduling another at
     $middleware = new RetryMiddleware(
         metadata(new Retry(when: static function () use (&$decisions): bool { ++$decisions; return false; })),
         condition: new RetryOnException(RetryableExceptionInterface::class, RuntimeException::class),
-        executor: new RetryExecutor(new CallbackSleeper(static function (): never { throw new RuntimeException('Unexpected sleep'); })),
+        executor: CallbackSleeper::executor(static function (): never { throw new RuntimeException('Unexpected sleep'); }),
     );
 
     try {
@@ -203,7 +202,7 @@ it('preserves both failures when a condition throws after reassigning all argume
             throw $secondary;
         })),
         condition: new RetryOnException(Throwable::class),
-        executor: new RetryExecutor(new CallbackSleeper(static function (): never { throw new RuntimeException('Unexpected sleep'); })),
+        executor: CallbackSleeper::executor(static function (): never { throw new RuntimeException('Unexpected sleep'); }),
     );
     $next = handler(static function () use ($primary, &$calls): never { ++$calls; throw $primary; });
 
@@ -225,7 +224,7 @@ it('rejects non-boolean condition results without a truthiness conversion or fal
     $calls = 0;
     $middleware = new RetryMiddleware(
         metadata(new Retry(when: static fn () => $value)),
-        executor: new RetryExecutor(new CallbackSleeper(static function (): never { throw new RuntimeException('Unexpected sleep'); })),
+        executor: CallbackSleeper::executor(static function (): never { throw new RuntimeException('Unexpected sleep'); }),
     );
     try {
         $middleware->execute(Operation::create(new stdClass()), handler(static function () use ($primary, &$calls): never {
@@ -375,7 +374,7 @@ it('does not reclassify scheduler failures as handler or condition failures', fu
     ), 100);
     $middleware = new RetryMiddleware(
         metadata(new Retry(backoff: $strategy, when: static function () use (&$decisions): bool { ++$decisions; return true; })),
-        executor: new RetryExecutor(new CallbackSleeper(static fn (): never => throw $schedulerFailure)),
+        executor: CallbackSleeper::executor(static fn (): never => throw $schedulerFailure),
     );
     try {
         $middleware->execute(Operation::create(new stdClass()), handler(static function () use (&$calls): never {

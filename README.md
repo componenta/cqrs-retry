@@ -1,6 +1,6 @@
 # Componenta CQRS Retry
 
-Synchronous command retries using Componenta Retry and Backoff. Requires 64-bit PHP 8.5.13+, CQRS 5, Config 4, Retry 1.x and Backoff 1.x. [Русская документация](README.ru.md).
+Synchronous command retries using Componenta Retry and Backoff. Requires 64-bit PHP 8.5.13+, CQRS 5, Config 4, Retry 2.x and Backoff 1.x. [Русская документация](README.ru.md).
 
 ## Installation and registration
 
@@ -70,3 +70,5 @@ The application owns middleware order. Retry outside transaction/lock enters the
 ## Development
 
 Run composer test and composer analyse. The [unification contract](docs/specifications/retry-unification.md) and [verification record](docs/development/integration.md) explain the breaking API and evidence. This branch is not a published release.
+
+The next-major Retry dependency (^2.0) is provisional. This branch is tested against exact unpublished Retry commit `608036b30daedcfa3f850687c603f912179f9f90` with the shared Clock 2.x contracts. The CI path repository is local to the disposable checkout and is not committed in the production manifest.
