@@ -170,7 +170,6 @@ it('does not narrow a configured large delay or admit work at the budget boundar
 final class DefaultPolicyRetryCommand {}
 
 it('uses the documented default delay range and stops scheduling after the successful third attempt', function (): void {
-    require_once __DIR__ . '/Fixture/DefaultRandomProbe.php';
     $waits = [];
     $draws = 0;
     $handler = new class implements OperationHandlerInterface {

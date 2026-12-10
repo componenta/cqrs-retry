@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: componenta/retry
-          ref: 608036b30daedcfa3f850687c603f912179f9f90
+          ref: 40005b33c949eb5ee9ae81e499044455925ebcf2
           path: .integration-retry
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -37,7 +37,7 @@ jobs:
       - name: Configure exact unpublished Retry core in CI
         run: |
           set -euo pipefail
-          test "$(git -C .integration-retry rev-parse HEAD)" = "608036b30daedcfa3f850687c603f912179f9f90"
+          test "$(git -C .integration-retry rev-parse HEAD)" = "40005b33c949eb5ee9ae81e499044455925ebcf2"
           composer config --json repositories.unified-retry '{"type":"path","url":".integration-retry","options":{"symlink":false,"versions":{"componenta/retry":"2.0.0"}}}'
       - name: Install latest stable dependencies
         if: matrix.dependencies == 'latest stable'
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: componenta/retry
-          ref: 608036b30daedcfa3f850687c603f912179f9f90
+          ref: 40005b33c949eb5ee9ae81e499044455925ebcf2
           path: .integration-retry
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -100,7 +100,7 @@ jobs:
       - name: Configure exact unpublished Retry core in CI
         run: |
           set -euo pipefail
-          test "$(git -C .integration-retry rev-parse HEAD)" = "608036b30daedcfa3f850687c603f912179f9f90"
+          test "$(git -C .integration-retry rev-parse HEAD)" = "40005b33c949eb5ee9ae81e499044455925ebcf2"
           composer config --json repositories.unified-retry '{"type":"path","url":".integration-retry","options":{"symlink":false,"versions":{"componenta/retry":"2.0.0"}}}'
       - run: composer update --with componenta/clock:2.0.0 --with componenta/backoff:1.0.0 --no-interaction --prefer-dist --no-progress
       - name: Verify the exact Retry source fixture
