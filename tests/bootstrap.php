@@ -2,9 +2,6 @@
 
 declare(strict_types=1);
 
-// Register the native randomness probe before any strategy resolves its callable.
-require_once __DIR__ . '/Fixture/DefaultRandomProbe.php';
-
 $package = dirname(__DIR__);
 if (is_file($package . '/vendor/autoload.php')) {
     $loader = require $package . '/vendor/autoload.php';

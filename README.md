@@ -32,7 +32,7 @@ final readonly class RefreshRecord
 | Argument | Default | Contract |
 |---|---|---|
 | `maxAttempts` | `3` | Positive total handler invocation limit, including the first call. |
-| `backoff` | Fixed 100 ms with 25% symmetric jitter | A shared BackoffInterface implementation. Default jitter cap is 10,000 ms. |
+| `backoff` | Fixed 100 ms with 25% symmetric jitter | A shared BackoffInterface implementation. Omitted or null selects the default; its attainable delay is 75–125 ms. |
 | `when` | `null` | Optional command-aware replacement classifier. |
 | `maxElapsedMilliseconds` | `null` | Optional positive retry-admission time budget, not an execution timeout. |
 
