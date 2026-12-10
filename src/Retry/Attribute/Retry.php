@@ -17,15 +17,18 @@ use Throwable;
 #[Attribute(Attribute::TARGET_CLASS)]
 final readonly class Retry
 {
+    public BackoffInterface $backoff;
+
     /** @param null|(Closure(Throwable, OperationInterface, int): bool) $when */
     public function __construct(
         public int $maxAttempts = 3,
-        public BackoffInterface $backoff = new JitteredBackoff(new FixedBackoff(100), new SymmetricJitter(), 10_000),
+        ?BackoffInterface $backoff = null,
         public ?Closure $when = null,
         public ?int $maxElapsedMilliseconds = null,
     ) {
         if ($maxAttempts < 1 || ($maxElapsedMilliseconds !== null && $maxElapsedMilliseconds < 1)) {
             throw new InvalidArgumentException('Attempt limit and configured time budget must be positive.');
         }
+        $this->backoff = $backoff ?? new JitteredBackoff(new FixedBackoff(100), new SymmetricJitter(), 10_000);
     }
 }

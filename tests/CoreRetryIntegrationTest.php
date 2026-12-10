@@ -9,6 +9,8 @@ use Componenta\CQRS\Command\Middleware\RetryMiddleware;
 use Componenta\CQRS\Command\Operation;
 use Componenta\CQRS\Command\OperationInterface;
 use Componenta\CQRS\Retry\Attribute\Retry;
+use Componenta\CQRS\Tests\Fixture\CallbackSleeper;
+use Componenta\CQRS\Tests\Fixture\DefaultRandomProbe;
 use Componenta\Retry\RetryExecutor;
 use Componenta\Clock\SleeperInterface;
 use Componenta\Clock\ManualMonotonicClock;
@@ -161,4 +163,41 @@ it('does not narrow a configured large delay or admit work at the budget boundar
     );
     expect(fn () => $middleware->execute(Operation::create(new MaximumBudgetRetryCommand()), $handler))->toThrow($failure);
     expect($handler->calls)->toBe(1)->and($sleeper->calls)->toBe(0);
+});
+
+
+#[Retry]
+final class DefaultPolicyRetryCommand {}
+
+it('uses the documented default delay range and stops scheduling after the successful third attempt', function (): void {
+    require_once __DIR__ . '/Fixture/DefaultRandomProbe.php';
+    $waits = [];
+    $draws = 0;
+    $handler = new class implements OperationHandlerInterface {
+        public int $calls = 0;
+        public function handle(OperationInterface $operation): OperationInterface
+        {
+            if (++$this->calls < 3) {
+                throw new RuntimeException('retryable');
+            }
+            return $operation;
+        }
+    };
+    DefaultRandomProbe::$draw = static function (int $minimum, int $maximum) use (&$draws): int {
+        return ++$draws === 1 ? $minimum : $maximum;
+    };
+    try {
+        $operation = Operation::create(new DefaultPolicyRetryCommand());
+        $middleware = new RetryMiddleware(
+            new ReflectionCommandMetadataProvider(),
+            executor: CallbackSleeper::executor(static function (int $delay) use (&$waits): void { $waits[] = $delay; }),
+            condition: new CallbackCondition(static fn (RetryAttempt $attempt): bool => $attempt->exception instanceof RuntimeException),
+        );
+        expect($middleware->execute($operation, $handler))->toBe($operation)
+            ->and($handler->calls)->toBe(3)
+            ->and($waits)->toBe([75, 125])
+            ->and($draws)->toBe(2);
+    } finally {
+        DefaultRandomProbe::$draw = null;
+    }
 });
