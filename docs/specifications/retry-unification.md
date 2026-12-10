@@ -1,0 +1,11 @@
+# Retry consolidation
+
+Status: test-first migration in progress. No release authorized.
+
+The shared RetryExecutor owns the attempt lifecycle, time budgets, outcome retention, and sleep. Backoff owns delay and jitter strategies. CQRS middleware owns metadata, the original operation, and its command-specific predicate adaptation. No second retry loop, float scaling fallback, native sleep implementation, or jitter arithmetic remains in the adapter.
+
+The CQRS metadata will use maxAttempts, a BackoffInterface instance, an optional elapsed millisecond budget, and the existing operation-aware condition. Default delay remains a fixed 100 ms with 25% symmetric jitter. The new API uses Backoff's ordinal strategy semantics, not legacy per-step truncation. For example, initial 5, factor 1.5 yields 5,7,11 rather than 5,7,10. Exact integer arithmetic replaces legacy float rounding. Explicit jitter decorators configure the strategy; sleep and monotonic time belong to the injected RetryExecutor. No legacy signatures or compatibility aliases are intended.
+
+Retain exact handler results and failures, original operation identity, native attribute callback scope, explicit predicate replacement, no application predicate on success or final failure, and reentrant/Fiber isolation. Preserve condition failures and their primary cause. The core classifier sees every outcome; the CQRS adapter short-circuits success and the final attempt before calling application predicates.
+
+Public seams: middleware execute with real core executor, controlled sleeper and clock, real backoff strategies, and existing metadata/provider and handler boundaries. This proves CQRS composition, not the independent arithmetic or native sleep implementation of dependencies. No duplicate test suite for third-party or shared core behavior.

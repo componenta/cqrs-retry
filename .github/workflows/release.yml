@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - refactor/unify-retry-backoff
   pull_request:
 
 permissions:
