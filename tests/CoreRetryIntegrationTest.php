@@ -206,7 +206,7 @@ final class InvocationLocalBackoff implements BackoffInterface
     }
 }
 
-#[Retry(maxAttempts: 2, backoff: new InvocationLocalBackoff())]
+#[Retry(backoff: new InvocationLocalBackoff())]
 final class StatefulBackoffCommand {}
 
 it('does not share stateful command strategies across metadata resolutions', function (): void {
@@ -232,4 +232,83 @@ it('does not share stateful command strategies across metadata resolutions', fun
             ->and($handler->calls)->toBe(2);
     }
     expect($waits)->toBe([1, 1, 1]);
+});
+
+
+#[Retry(maxElapsedMilliseconds: 1)]
+final class DefaultBackoffWithBudgetCommand {}
+
+it('honors an explicit budget even when the remaining configuration is default', function (): void {
+    $failure = new RuntimeException('budgeted failure');
+    $classified = [];
+    $waits = [];
+    $handler = new class ($failure) implements OperationHandlerInterface {
+        public int $calls = 0;
+        public function __construct(private Throwable $failure) {}
+        public function handle(OperationInterface $operation): OperationInterface
+        {
+            ++$this->calls;
+            throw $this->failure;
+        }
+    };
+    $middleware = new RetryMiddleware(
+        new ReflectionCommandMetadataProvider(),
+        executor: CallbackSleeper::executor(static function (int $delay) use (&$waits): void { $waits[] = $delay; }),
+        condition: new CallbackCondition(static function (RetryAttempt $attempt) use (&$classified): bool {
+            $classified[] = $attempt->exception;
+            return true;
+        }),
+    );
+    try {
+        $middleware->execute(Operation::create(new DefaultBackoffWithBudgetCommand()), $handler);
+        test()->fail('Expected the original failure before any wait.');
+    } catch (RuntimeException $error) {
+        expect($error)->toBe($failure);
+    }
+    expect($handler->calls)->toBe(1)->and($classified)->toBe([$failure])->and($waits)->toBe([]);
+});
+
+it('keeps stateful fallback decisions and terminal outcomes local to each default command dispatch', function (): void {
+    $first = new RuntimeException('retry first');
+    $second = new RuntimeException('decline second');
+    $waits = [];
+    $decisions = [];
+    $middleware = new RetryMiddleware(
+        new ReflectionCommandMetadataProvider(),
+        executor: CallbackSleeper::executor(static function (int $delay) use (&$waits): void { $waits[] = $delay; }),
+        condition: new CallbackCondition(static function (RetryAttempt $attempt) use (&$decisions, $first): bool {
+            $decisions[] = [$attempt->attemptNumber, $attempt->exception];
+            return $attempt->exception === $first;
+        }),
+    );
+    $operations = [Operation::create(new DefaultPolicyRetryCommand()), Operation::create(new DefaultPolicyRetryCommand())];
+    foreach ([$first, $second] as $i => $failure) {
+        $operation = $operations[$i];
+        $handler = new class ($operation, $failure) implements OperationHandlerInterface {
+            public int $calls = 0;
+            public function __construct(private OperationInterface $expected, private Throwable $failure) {}
+            public function handle(OperationInterface $operation): OperationInterface
+            {
+                expect($operation)->toBe($this->expected);
+                if (++$this->calls === 1) {
+                    throw $this->failure;
+                }
+                return $operation;
+            }
+        };
+        if ($i === 0) {
+            expect($middleware->execute($operation, $handler))->toBe($operation);
+            expect($handler->calls)->toBe(2);
+        } else {
+            try {
+                $middleware->execute($operation, $handler);
+                test()->fail('Expected the declined failure.');
+            } catch (RuntimeException $error) {
+                expect($error)->toBe($failure);
+            }
+            expect($handler->calls)->toBe(1);
+        }
+    }
+    expect($decisions)->toBe([[1, $first], [1, $second]])->and($waits)->toHaveCount(1);
+    expect($waits[0])->toBeGreaterThanOrEqual(75)->toBeLessThanOrEqual(125);
 });
