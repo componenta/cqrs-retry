@@ -35,6 +35,7 @@ final readonly class Retry
     /** The built-in strategy is immutable and uses only the native random source. */
     private static function defaultBackoff(): BackoffInterface
     {
+        /** @var JitteredBackoff $strategy */
         static $strategy = new JitteredBackoff(new FixedBackoff(100), new SymmetricJitter(), 10_000);
         return $strategy;
     }
