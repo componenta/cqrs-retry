@@ -11,3 +11,7 @@ Retain exact handler results and failures, original operation identity, native a
 Public seams: middleware execute with real core executor, controlled sleeper and clock, real backoff strategies, and existing metadata/provider and handler boundaries. This proves CQRS composition, not the independent arithmetic or native sleep implementation of dependencies. No duplicate test suite for third-party or shared core behavior.
 
 The middleware accepts a RetryExecutor and a RetryConditionInterface. The default condition uses RetryOnException with the CQRS marker (which extends Throwable). A configured core classifier is used only if the attribute supplies no command-aware condition. The attribute's attempt and elapsed limits are validated on materialization; the executor also enforces its own public policy invariants. Legacy callback error projection remains CQRS-specific.
+
+### Coordinated branch reconciliation
+
+Merged the main-branch metadata-only cleanup `7629261b9e5ef12eb8334aad4956cb4424f02539` without restoring retired implementations or changing the public retry contract. CI now pins the current Retry `f28f16402d003ef0efcd0286984f36a5b1d7be5a` and consolidated Clock `3b63b6d42a45aa52a04fff03489eccb28fbdbea8` source revisions in both verification and quality jobs. The earlier baseline/benchmark pins and quality gates are retained. Results for this exact merged graph are pending; no release is authorized.
