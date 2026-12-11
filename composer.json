@@ -34,8 +34,7 @@
     "minimum-stability": "stable",
     "extra": {
         "branch-alias": {
-            "dev-main": "4.0.x-dev",
-            "dev-spec/attribute-callbacks-2026-11-26": "4.0.x-dev"
+            "dev-main": "4.0.x-dev"
         },
         "componenta": {
             "config-providers": [
