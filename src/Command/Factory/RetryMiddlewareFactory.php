@@ -12,6 +12,6 @@ final class RetryMiddlewareFactory
 {
     public function __invoke(ContainerValue $container): RetryMiddleware
     {
-        return new RetryMiddleware($container->get(CommandMetadataProviderInterface::class));
+        return new RetryMiddleware($container->service(CommandMetadataProviderInterface::class));
     }
 }

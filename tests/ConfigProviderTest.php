@@ -49,7 +49,7 @@ it('uses reflection metadata through real provider wiring without a map', functi
             return $operation->withResult(new OperationResult('retried'));
         }
     };
-    $result = $container->get(RetryMiddleware::class)->execute(Operation::create($command), $handler);
+    $result = $container->service(RetryMiddleware::class)->execute(Operation::create($command), $handler);
     expect($result->result?->value)->toBe('retried')->and($handler->calls)->toBe(2);
     if ($command instanceof RetryProviderCallbackCommand) {
         expect($command->decisions)->toBe(1);
