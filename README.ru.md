@@ -1,8 +1,10 @@
 # Componenta CQRS Retry
 
-Middleware повторного выполнения команд через единые Componenta Retry и Backoff. Требуются 64-битный PHP 8.5.13+, CQRS 5, Config 4, Retry 2.x и Backoff 1.x. Ветка унификации не опубликована.
+Middleware повторного выполнения команд через единые Componenta Retry и Backoff. Требуются 64-битный PHP 8.5.13+, CQRS 5, Config 4.1, Retry 2.x и Backoff 1.x. Ветка унификации не опубликована.
 
 ## Подключение
+
+`RetryMiddlewareFactory` принимает `Componenta\Config\ContainerValue` и проверяет тип сервиса `CommandMetadataProviderInterface`.
 
 Зарегистрируйте провайдеры CQRS и CQRS Retry, добавьте RetryMiddleware в цепочку команд.
 

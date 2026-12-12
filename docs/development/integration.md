@@ -4,7 +4,7 @@
 
 ## Verify the stable dependency graph
 
-Use 64-bit PHP 8.5.13 or any later 8.5 patch and Composer 2. Install with `composer update --prefer-dist`, then run `composer test` and `composer analyse`. The package uses the published CQRS 5, Config 4, and Backoff 1 dependency graph. To check the minimum supported Backoff version, run `composer update --with componenta/backoff:1.0.0 --prefer-dist` before repeating both checks.
+Use 64-bit PHP 8.5.13 or any later 8.5 patch and Composer 2. Install with `composer update --prefer-dist`, then run `composer test` and `composer analyse`. The package uses CQRS 5, Config 4.1, Retry 2 and Backoff 1. To check the minimum supported Backoff version, run `composer update --with componenta/backoff:1.0.0 --prefer-dist` before repeating both checks.
 
 CI checks the latest stable dependency graph and the specified minimum dependency version on PHP 8.5.13 and the current 8.5 patch. Release commits on `main` use the same test and static analysis matrix.
 

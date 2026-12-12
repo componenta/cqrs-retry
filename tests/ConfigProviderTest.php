@@ -3,7 +3,10 @@
 declare(strict_types=1);
 
 use Componenta\Backoff\FixedBackoff;
+use Componenta\Config\Config;
 use Componenta\Config\ConfigFactory;
+use Componenta\Config\ContainerValue;
+use Componenta\Config\Exception\InvalidContainerValueException;
 use Componenta\Config\ConfigKey;
 use Componenta\Config\Environment;
 use Componenta\CQRS\Command\Middleware\OperationHandlerInterface;
@@ -58,10 +61,11 @@ it('registers the retry factory and rejects a non-metadata service explicitly', 
     $factoryClass = \Componenta\CQRS\Command\Factory\RetryMiddlewareFactory::class;
     $config = (new ConfigProvider())();
     expect($config[ConfigKey::DEPENDENCIES][ConfigKey::FACTORIES][RetryMiddleware::class])->toBe($factoryClass);
+    $settings = new Config([], new Environment([]));
     $container = $this->createMock(\Psr\Container\ContainerInterface::class);
     $container->expects($this->once())->method('get')
         ->with(\Componenta\CQRS\Command\Metadata\CommandMetadataProviderInterface::class)
         ->willReturn(new stdClass());
-    expect(fn () => (new $factoryClass())($container))
-        ->toThrow(LogicException::class, \Componenta\CQRS\Command\Metadata\CommandMetadataProviderInterface::class);
+    expect(fn () => (new $factoryClass())(new ContainerValue($container, $settings)))
+        ->toThrow(InvalidContainerValueException::class, \Componenta\CQRS\Command\Metadata\CommandMetadataProviderInterface::class);
 });

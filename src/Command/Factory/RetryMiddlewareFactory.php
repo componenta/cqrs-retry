@@ -4,25 +4,14 @@ declare(strict_types=1);
 
 namespace Componenta\CQRS\Command\Factory;
 
+use Componenta\Config\ContainerValue;
 use Componenta\CQRS\Command\Metadata\CommandMetadataProviderInterface;
 use Componenta\CQRS\Command\Middleware\RetryMiddleware;
-use LogicException;
-use Psr\Container\ContainerInterface;
 
 final class RetryMiddlewareFactory
 {
-    public function __invoke(ContainerInterface $container): RetryMiddleware
+    public function __invoke(ContainerValue $container): RetryMiddleware
     {
-        $metadata = $container->get(CommandMetadataProviderInterface::class);
-
-        if (!$metadata instanceof CommandMetadataProviderInterface) {
-            throw new LogicException(sprintf(
-                'Container entry "%s" must implement %s.',
-                CommandMetadataProviderInterface::class,
-                CommandMetadataProviderInterface::class,
-            ));
-        }
-
-        return new RetryMiddleware($metadata);
+        return new RetryMiddleware($container->get(CommandMetadataProviderInterface::class));
     }
 }

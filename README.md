@@ -1,8 +1,10 @@
 # Componenta CQRS Retry
 
-Synchronous command retries using Componenta Retry and Backoff. Requires 64-bit PHP 8.5.13+, CQRS 5, Config 4, Retry 2.x and Backoff 1.x. [Русская документация](README.ru.md).
+Synchronous command retries using Componenta Retry and Backoff. Requires 64-bit PHP 8.5.13+, CQRS 5, Config 4.1, Retry 2.x and Backoff 1.x. [Русская документация](README.ru.md).
 
 ## Installation and registration
+
+`RetryMiddlewareFactory` accepts `Componenta\Config\ContainerValue` and checks the registered `CommandMetadataProviderInterface` service.
 
 ```bash
 composer require componenta/cqrs-retry

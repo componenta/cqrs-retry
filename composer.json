@@ -5,7 +5,7 @@
     "license": "MIT",
     "require": {
         "componenta/backoff": "^1.0",
-        "componenta/config": "^4.0",
+        "componenta/config": "^4.1",
         "componenta/cqrs": "^5.0",
         "componenta/retry": "^2.0",
         "php": "^8.5.13",
