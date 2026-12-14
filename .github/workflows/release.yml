@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - refactor/unify-retry-backoff
+      - refactor/shared-contracts-20261212
   pull_request:
 
 permissions:
@@ -40,6 +40,9 @@ jobs:
       - name: Configure Composer authentication
         run: composer config --global github-oauth.github.com "${{ github.token }}"
       - run: composer validate --strict
+      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        with:
+          packages: config
       - name: Configure exact unpublished Retry core in CI
         run: |
           set -euo pipefail
@@ -95,7 +98,7 @@ jobs:
       - run: composer test
       - run: composer analyse
       - name: Checkout the original CQRS Retry implementation
-        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/shared-contracts-20261212'
         uses: actions/checkout@v7
         with:
           repository: componenta/cqrs-retry
@@ -103,7 +106,7 @@ jobs:
           path: .baseline-cqrs
           persist-credentials: false
       - name: Checkout the previous audited Retry core
-        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/shared-contracts-20261212'
         uses: actions/checkout@v7
         with:
           repository: componenta/retry
@@ -111,7 +114,7 @@ jobs:
           path: .previous-retry
           persist-credentials: false
       - name: Checkout the previous Clock core
-        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/shared-contracts-20261212'
         uses: actions/checkout@v7
         with:
           repository: componenta/clock
@@ -119,7 +122,7 @@ jobs:
           path: .previous-clock
           persist-credentials: false
       - name: Checkout the previous CQRS Retry adapter
-        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/shared-contracts-20261212'
         uses: actions/checkout@v7
         with:
           repository: componenta/cqrs-retry
@@ -127,7 +130,7 @@ jobs:
           path: .prior-adapter
           persist-credentials: false
       - name: Paired middleware throughput comparison
-        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/unify-retry-backoff'
+        if: matrix.php == '8.5' && matrix.dependencies == 'latest stable' && github.ref == 'refs/heads/refactor/shared-contracts-20261212'
         run: |
           set -euo pipefail
           test "$(git -C .baseline-cqrs rev-parse HEAD)" = "3faeeda17609d885f8e8fe505d3dff74e5899fd4"
@@ -159,6 +162,9 @@ jobs:
           tools: composer:v2
       - run: composer config --global github-oauth.github.com "${{ github.token }}"
       - run: composer validate --strict
+      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        with:
+          packages: config
       - name: Configure exact unpublished Retry core in CI
         run: |
           set -euo pipefail
