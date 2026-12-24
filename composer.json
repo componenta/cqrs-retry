@@ -4,9 +4,9 @@
     "type": "library",
     "license": "MIT",
     "require": {
-        "componenta/backoff": "^1.0",
+        "componenta/backoff": "^1.1.1",
         "componenta/config": "^4.1",
-        "componenta/cqrs": "^5.0",
+        "componenta/cqrs": "^5.0.1",
         "componenta/retry": "^2.0",
         "php": "^8.5.13",
         "php-64bit": "*",
@@ -14,7 +14,7 @@
     },
     "require-dev": {
         "componenta/clock": "^2.1",
-        "pestphp/pest": "^4.0",
+        "pestphp/pest": "^4.0 || ^5.5",
         "phpstan/phpstan": "^2.0"
     },
     "autoload": {
@@ -36,7 +36,8 @@
     "minimum-stability": "stable",
     "extra": {
         "branch-alias": {
-            "dev-main": "4.0.x-dev"
+            "dev-main": "5.0.x-dev",
+            "dev-dev": "5.0.x-dev"
         },
         "componenta": {
             "config-providers": [
