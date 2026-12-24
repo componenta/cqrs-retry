@@ -40,7 +40,7 @@ jobs:
       - name: Configure Composer authentication
         run: composer config --global github-oauth.github.com "${{ github.token }}"
       - run: composer validate --strict
-      - uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
+      - uses: componenta/skeleton/.github/actions/source-packages@e76ff78d36d8b26984e426933e860b869e47da60
         with:
           packages: config
       - name: Configure exact unpublished Retry core in CI
@@ -162,7 +162,7 @@ jobs:
           tools: composer:v2
       - run: composer config --global github-oauth.github.com "${{ github.token }}"
       - run: composer validate --strict
-      - uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
+      - uses: componenta/skeleton/.github/actions/source-packages@e76ff78d36d8b26984e426933e860b869e47da60
         with:
           packages: config
       - name: Configure exact unpublished Retry core in CI
